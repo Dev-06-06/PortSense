@@ -53,6 +53,12 @@ def _get_collection():
 	return _get_client()[database_name][collection_name]
 
 
+def get_rag_collection():
+	"""Return the shared RAG collection for retrieval adapters."""
+
+	return _get_collection()
+
+
 def _normalize_embedding(embedding: list[float]) -> list[float]:
 	"""Convert an embedding to a float list and validate its length."""
 

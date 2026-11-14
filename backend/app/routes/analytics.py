@@ -21,6 +21,7 @@ from app.business_logic.analytics import (
 )
 from app.business_logic.concurrency import gather_in_threads_bounded
 from app.business_logic.stock_data import get_stock_info
+from app.business_logic.portfolio import get_holdings_with_current_values
 from app.business_logic.risk_decomposition import compute_risk_decomposition
 from app.business_logic.stress_test import run_stress_test
 
@@ -38,54 +39,6 @@ def _is_market_ticker(ticker: str) -> bool:
     if normalized.startswith("^"):
         return True
     return bool(_NSE_BSE_TICKER_RE.fullmatch(normalized))
-
-
-async def _get_holdings_with_current_values(
-    user_id,
-    holdings_collection: AsyncIOMotorCollection,
-):
-
-    holdings = []
-    async for holding in holdings_collection.find({"userId": user_id}):
-        holdings.append(holding)
-
-    tickers = [str(holding.get("ticker", "")).strip().upper() for holding in holdings]
-    market_tickers = [ticker for ticker in tickers if _is_market_ticker(ticker)]
-    stock_infos = await gather_in_threads_bounded(market_tickers, get_stock_info, limit=5)
-    stock_info_by_ticker = {
-        ticker: info
-        for ticker, info in zip(market_tickers, stock_infos)
-        if isinstance(info, dict)
-    }
-
-    holdings_with_values = []
-    for holding in holdings:
-        buy_price = float(holding.get("buyPrice", 0) or 0)
-        ticker = str(holding.get("ticker", "")).strip().upper()
-        stock_info = stock_info_by_ticker.get(ticker, {})
-        current_price = float((stock_info or {}).get("currentPrice") or buy_price)
-
-        raw_quantity = holding.get("quantity", 0)
-        try:
-            quantity = int(float(raw_quantity))
-        except (TypeError, ValueError):
-            quantity = 0
-
-        if quantity > 0 and current_price <= 0 and buy_price > 0:
-            current_price = buy_price
-
-        current_value = current_price * quantity
-        if quantity > 0 and current_value <= 0 and buy_price > 0:
-            current_value = buy_price * quantity
-        holdings_with_values.append(
-            {
-                "ticker": holding.get("ticker", ""),
-                "currentValue": current_value,
-                "assetType": holding.get("assetType", "stock"),
-            }
-        )
-
-    return holdings_with_values
 
 
 async def _get_user_tickers(user_id, holdings_collection: AsyncIOMotorCollection):
@@ -172,7 +125,7 @@ async def get_beta_analytics(
         return cached
 
     try:
-        holdings_with_values = await _get_holdings_with_current_values(
+        holdings_with_values = await get_holdings_with_current_values(
             current_user.get("_id"),
             holdings_collection,
         )
@@ -387,7 +340,7 @@ async def get_stress_test(
     holdings_collection: AsyncIOMotorCollection = Depends(get_holdings_collection),
 ):
     try:
-        holdings_with_values = await _get_holdings_with_current_values(
+        holdings_with_values = await get_holdings_with_current_values(
             current_user.get("_id"),
             holdings_collection,
         )
@@ -453,7 +406,7 @@ async def get_risk_decomposition(
         return cached
 
     try:
-        holdings_with_values = await _get_holdings_with_current_values(
+        holdings_with_values = await get_holdings_with_current_values(
             current_user.get("_id"),
             holdings_collection,
         )

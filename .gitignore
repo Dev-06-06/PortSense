@@ -1,3 +1,17 @@
 CLAUDE.md
 .claude
 repomix-output.xml
+
+# Python package and generated files
+__init__.py
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Tests
+tests/
+
+# Temporary files
+*.tmp
+*.temp
+*.log

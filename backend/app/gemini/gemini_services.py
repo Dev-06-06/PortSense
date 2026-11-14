@@ -1,55 +1,26 @@
-import os
-import itertools
 import re
-from pathlib import Path
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 import logging
 
+from app.llm.model_factory import get_text_provider
+from app.llm.providers.base import GenerationRequest
+from app.llm.providers.gemini import GeminiCredentialsError, GeminiProviderError
 from app.rag import embeddings
 from app.rag import vector_search as rag_service
 
-ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
-load_dotenv(dotenv_path=ENV_PATH)
-
-GEMINI_KEYS = [
-    os.getenv("GEMINI_API_KEY_1"),
-    os.getenv("GEMINI_API_KEY_2"),
-    os.getenv("GEMINI_API_KEY_3"),
-]
-GEMINI_KEYS = [k for k in GEMINI_KEYS if k]
-key_cycle = itertools.cycle(GEMINI_KEYS)
-_clients = {k: genai.Client(api_key=k) for k in GEMINI_KEYS}
-
 logger = logging.getLogger(__name__)
 
-if not GEMINI_KEYS:
-    logger.warning("No Gemini API keys are set")
-
-
-def _generate_gemini_response(prompt: str, fallback_message: str) -> str:
-    for _ in range(len(GEMINI_KEYS)):
-        key = next(key_cycle)
-        try:
-            client = _clients[key]
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt
-            )
-            return response.text
-        except Exception as e:
-            logging.warning(f"Gemini key failed: {type(e).__name__}: {e}")
-            continue
-
-    return fallback_message
-
-
 def get_gemini_response(prompt: str) -> str:
-    return _generate_gemini_response(
-        prompt,
-        "Unable to generate rebalancing advice. Please try again.",
-    )
+    fallback_message = "Unable to generate rebalancing advice. Please try again."
+
+    try:
+        response = get_text_provider().generate(GenerationRequest(prompt=prompt))
+        return response.text
+    except GeminiCredentialsError:
+        logger.warning("Gemini text generation unavailable: credentials not configured")
+        return fallback_message
+    except GeminiProviderError:
+        logger.warning("Gemini text generation failed")
+        return fallback_message
 
 
 def _format_user_doc_chunks(chunks: list[dict]) -> str:
@@ -90,10 +61,17 @@ def build_user_doc_answer_prompt(question: str, chunks: list[dict]) -> str:
 
 def get_user_doc_answer(question: str, chunks: list[dict]) -> str:
     prompt = build_user_doc_answer_prompt(question, chunks)
-    return _generate_gemini_response(
-        prompt,
-        "Unable to generate an answer right now. Please try again.",
-    )
+    try:
+        response = get_text_provider().generate(GenerationRequest(prompt=prompt))
+        return response.text
+    except GeminiCredentialsError:
+        logger.warning(
+            "Gemini user document answer unavailable: credentials not configured"
+        )
+        return "Unable to generate an answer right now. Please try again."
+    except GeminiProviderError:
+        logger.warning("Gemini user document answer generation failed")
+        return "Unable to generate an answer right now. Please try again."
 
 
 def _format_holdings(holdings: list[dict]) -> str:

@@ -148,7 +148,7 @@ Portfolio tickers  ──► build query string
 | Similarity | Cosine |
 | numCandidates | 100 |
 | Default limit | 8 |
-| Filter fields indexed | `source`, `user_id`, `published_at`, `ticker` |
+| Filter fields indexed | `source`, `user_id`, `published_at`, `created_at`, `ticker` |
 
 ### Document Schemas
 
@@ -325,6 +325,7 @@ uvicorn app.main:app --reload
 ### Atlas Vector Search Index
 
 In your Atlas cluster, create a vector search index on `portsense_rag.rag_documents` with this definition:
+This is a manual prerequisite; the application does not create indexes automatically.
 
 ```json
 {
@@ -341,13 +342,53 @@ In your Atlas cluster, create a vector search index on `portsense_rag.rag_docume
       { "type": "filter", "path": "source" },
       { "type": "filter", "path": "user_id" },
       { "type": "filter", "path": "ticker" },
-      { "type": "filter", "path": "published_at" }
+      { "type": "filter", "path": "published_at" },
+      { "type": "filter", "path": "created_at" }
     ]
   }
 }
 ```
 
+The `published_at` and `created_at` fields must be stored as BSON Date values
+so Atlas can apply the date range filters; the application does not create or
+alter this index automatically.
+
 Also create a unique index on `url_hash` for GNews deduplication.
+
+### Atlas Search Keyword Index
+
+Create the manual `rag_text_index` Atlas Search index with explicit mappings.
+The application does not create this index automatically. Text fields use
+`string` mappings, exact-match filter fields use `token` mappings, and date
+filters use `date` mappings:
+
+```json
+{
+  "name": "rag_text_index",
+  "type": "search",
+  "definition": {
+    "mappings": {
+      "dynamic": false,
+      "fields": {
+        "text": { "type": "string" },
+        "title": { "type": "string" },
+        "doc_name": { "type": "string" },
+        "company": { "type": "string" },
+        "description": { "type": "string" },
+        "content": { "type": "string" },
+        "source": { "type": "token" },
+        "user_id": { "type": "token" },
+        "ticker": { "type": "token" },
+        "created_at": { "type": "date" },
+        "published_at": { "type": "date" }
+      }
+    }
+  }
+}
+```
+
+The `source`, `user_id`, and `ticker` token fields are required for the
+`equals` and `in` filters used by `_atlas_filter()`.
 
 ### Frontend
 
