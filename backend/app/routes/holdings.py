@@ -464,7 +464,8 @@ async def get_dashboard(
     }
 
 
-@router.get("/")
+@router.get("")
+@router.get("/", include_in_schema=False)
 async def get_holdings(
     current_user: dict = Depends(get_current_user),
     holdings_collection: AsyncIOMotorCollection = Depends(get_holdings_collection),
@@ -472,7 +473,8 @@ async def get_holdings(
     return await _build_enriched_holdings(current_user, holdings_collection)
 
 
-@router.post("/")
+@router.post("")
+@router.post("/", include_in_schema=False)
 async def create_holding(
     payload: HoldingCreate,
     current_user: dict = Depends(get_current_user),

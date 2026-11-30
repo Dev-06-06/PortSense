@@ -93,7 +93,8 @@ async def _validate_ticker(ticker: str) -> bool:
     return await get_market_data_service().ticker_exists(ticker)
 
 
-@router.get("/")
+@router.get("")
+@router.get("/", include_in_schema=False)
 async def get_watchlist(
     current_user: dict = Depends(get_current_user),
     watchlist_collection: AsyncIOMotorCollection = Depends(get_watchlist_collection),
@@ -157,7 +158,8 @@ async def get_watchlist(
     ]
 
 
-@router.post("/")
+@router.post("")
+@router.post("/", include_in_schema=False)
 async def add_watchlist_item(
     payload: WatchlistAdd,
     current_user: dict = Depends(get_current_user),

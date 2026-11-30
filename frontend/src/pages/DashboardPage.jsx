@@ -278,8 +278,8 @@ export default function DashboardPage() {
     else setLoading(true);
     try {
       const res = await api.get("/api/holdings/dashboard");
-      setHoldings(res.data.holdings || []);
-      setSummary(res.data.summary || EMPTY_SUMMARY);
+      setHoldings(Array.isArray(res.data?.holdings) ? res.data.holdings : []);
+      setSummary(res.data?.summary || EMPTY_SUMMARY);
       setError("");
     } catch {
       if (!silent) setError("Failed to load portfolio.");
@@ -292,8 +292,8 @@ export default function DashboardPage() {
   const fetchWatchlist = async () => {
     setWatchlistLoading(true);
     try {
-      const res = await api.get("/api/watchlist/");
-      setWatchlist(res.data || []);
+      const res = await api.get("/api/watchlist");
+      setWatchlist(Array.isArray(res.data) ? res.data : []);
       setWatchlistError("");
     } catch {
       setWatchlistError("Failed to load watchlist.");
@@ -435,7 +435,7 @@ export default function DashboardPage() {
     try {
       const ticker = watchInputTicker.trim().toUpperCase();
       const symbol = ticker.endsWith(".NS") ? ticker : `${ticker}.NS`;
-      await api.post("/api/watchlist/", { ticker: symbol });
+      await api.post("/api/watchlist", { ticker: symbol });
       setWatchInputTicker("");
       setShowWatchlistInput(false);
       fetchWatchlist();
@@ -451,7 +451,7 @@ export default function DashboardPage() {
     setWatchMfAdding(true);
     setWatchMfError("");
     try {
-      await api.post("/api/watchlist/", { ticker: watchMfSelected.schemeCode });
+      await api.post("/api/watchlist", { ticker: watchMfSelected.schemeCode });
       setWatchMfSelected(null);
       setWatchMfQuery("");
       setWatchMfResults([]);
