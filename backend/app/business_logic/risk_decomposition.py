@@ -1,35 +1,20 @@
 import logging
-import re
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
+
+from app.market_data import is_supported_market_ticker as _is_yfinance_equity_ticker
+from app.market_data.yfinance_adapter import YFinanceAdapter
 
 logger = logging.getLogger(__name__)
 
 
-_NSE_BSE_TICKER_RE = re.compile(r"^[A-Z0-9\-_.]+\.(NS|BO)$")
-
-
-def _is_yfinance_equity_ticker(ticker: str) -> bool:
-    normalized = str(ticker or "").strip().upper()
-    if not normalized:
-        return False
-    if normalized.startswith("^"):
-        return True
-    return bool(_NSE_BSE_TICKER_RE.fullmatch(normalized))
-
-
-def compute_risk_decomposition(holdings: list[dict]) -> dict:
-    """
-    Decomposes portfolio total risk (annualised volatility) into:
-      - Systematic risk  : driven by Nifty market movements (beta)
-      - Sector risk      : extra variance from sector concentration
-      - Idiosyncratic    : stock-specific, diversifiable risk
-
-    holdings: list of {ticker, currentValue}
-    Returns a dict with decomposition percentages and per-stock breakdown.
-    """
+def compute_risk_decomposition(
+    holdings: list[dict],
+    *,
+    close_data: pd.DataFrame | None = None,
+) -> dict:
+    """Decomposes portfolio total risk (annualised volatility) into systematic, sector, and idiosyncratic components."""
     if not holdings:
         return _empty_result("No holdings provided")
 
@@ -51,21 +36,23 @@ def compute_risk_decomposition(holdings: list[dict]) -> dict:
 
     all_tickers = tickers + ["^NSEI"]
     try:
-        raw = yf.download(
-            all_tickers,
-            period="6mo",
-            interval="1d",
-            auto_adjust=True,
-            progress=False,
+        close = (
+            close_data
+            if close_data is not None
+            else YFinanceAdapter().fetch_close_matrix(
+                all_tickers,
+                period="6M",
+                interval="1d",
+                auto_adjust=True,
+            )
         )
     except Exception as exc:
         logger.exception("yfinance download failed for risk decomposition: %s", exc)
         return _empty_result("Unable to fetch price data")
 
-    if raw is None or raw.empty:
+    if close is None or close.empty:
         return _empty_result("No price data returned")
 
-    close = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw
     returns = close.pct_change().dropna()
 
     if "^NSEI" not in returns.columns:

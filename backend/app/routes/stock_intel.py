@@ -1,40 +1,37 @@
+"""Authenticated stock intelligence route combining market snapshots, fundamentals, technicals, and Gemini news sentiment."""
+
+from __future__ import annotations
+
 import asyncio
+from datetime import date, datetime, timezone
 import json
 import logging
 import re
 import threading
-from collections import Counter
-from datetime import date, datetime, timezone
 from typing import Any
 
 from cachetools import TTLCache
-import yfinance as yf
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from motor.motor_asyncio import AsyncIOMotorCollection
 
-from app.database.dependencies import get_holdings_collection
 from app.auth.verify_token import get_current_user
-from app.rag.news_embedder import embed_and_store_articles
-from app.gemini.gemini_services import get_gemini_response
-from app.business_logic.stock_data import get_stock_info
-from app.business_logic.sentiment_analysis import (
-    fetch_news_articles,
-    _prepare_finbert_inputs,
-    _truncate,
-    run_finbert_scored,
-)
 from app.business_logic.technical_indicators import get_technical_indicators
+from app.database.dependencies import get_holdings_collection
+from app.fundamentals import get_fundamentals_service
+from app.gemini.gemini_services import get_gemini_response
+from app.infrastructure.mongodb.cache_repository import utc_now
+from app.market_data import get_market_data_service, normalize_nse_ticker
+from app.market_data.yfinance_adapter import YFinanceAdapter
+from app.news import get_news_service
+from app.news.providers import _truncate_text
+from app.rag.news_embedder import embed_and_store_articles
 
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-
-_stock_intel_news_cache: TTLCache = TTLCache(maxsize=50, ttl=600)
-_stock_intel_sentiment_cache: TTLCache = TTLCache(maxsize=50, ttl=900)
 _stock_intel_gemini_cache: TTLCache = TTLCache(maxsize=50, ttl=600)
-_stock_intel_news_lock = threading.Lock()
-
+_gemini_cache_lock = threading.Lock()
 
 NEWS_REASONING_FALLBACK = (
     "Recent news coverage is mixed and does not show a strong directional sentiment."
@@ -46,11 +43,11 @@ RIPPLE_EFFECT_FALLBACK = (
 
 
 def _parse_published_at(value: Any) -> datetime | None:
+    """Parse common news publication date strings into timezone-aware UTC datetimes."""
     if value is None:
         return None
-
     if isinstance(value, datetime):
-        return value
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
     text = str(value).strip()
     if not text:
@@ -59,7 +56,7 @@ def _parse_published_at(value: Any) -> datetime | None:
     for format_string in ("%d %b %Y", "%Y-%m-%d", "%Y-%m-%dT%H:%M:%S%z"):
         try:
             parsed = datetime.strptime(text, format_string)
-            return parsed.replace(tzinfo=timezone.utc)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
         except Exception:
             continue
 
@@ -71,20 +68,18 @@ def _parse_published_at(value: Any) -> datetime | None:
 
 
 def _to_float(value: Any, digits: int | None = None) -> float | None:
+    """Safely convert a scalar value into float with optional rounding."""
     if value is None:
         return None
-
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
-
-    if digits is not None:
-        return round(number, digits)
-    return number
+    return round(number, digits) if digits is not None else number
 
 
 def _rsi_zone(rsi_value: Any) -> str:
+    """Describe the RSI zone label for prompt context."""
     rsi = _to_float(rsi_value)
     if rsi is None:
         return "Neutral zone"
@@ -95,74 +90,24 @@ def _rsi_zone(rsi_value: Any) -> str:
     return "Neutral zone"
 
 
-def _safe_div(numerator: float | None, denominator: float | None) -> float | None:
-    if numerator is None or denominator in (None, 0):
-        return None
-    return numerator / denominator
-
-
 def _format_date(value: Any) -> str | None:
+    """Convert date/datetime/Timestamp values into ISO date strings."""
     if value is None:
         return None
-
     if isinstance(value, datetime):
         return value.date().isoformat()
     if isinstance(value, date):
         return value.isoformat()
-
     try:
-        # Covers pandas.Timestamp and similar date-like values.
         return value.to_pydatetime().date().isoformat()
     except Exception:
         pass
-
-    try:
-        text = str(value).strip()
-        return text if text else None
-    except Exception:
-        return None
+    text = str(value).strip()
+    return text or None
 
 
-def _extract_calendar_value(calendar: Any, keys: list[str]) -> Any:
-    if calendar is None:
-        return None
-
-    lowered_keys = {key.lower() for key in keys}
-
-    if isinstance(calendar, dict):
-        for key, value in calendar.items():
-            if str(key).strip().lower() in lowered_keys:
-                return value
-
-    try:
-        index = getattr(calendar, "index", None)
-        if index is not None:
-            for idx in index:
-                idx_text = str(idx).strip().lower()
-                if idx_text in lowered_keys:
-                    row = calendar.loc[idx]
-                    if hasattr(row, "iloc"):
-                        return row.iloc[0]
-                    return row
-    except Exception:
-        pass
-
-    try:
-        columns = getattr(calendar, "columns", None)
-        if columns is not None:
-            for column in columns:
-                if str(column).strip().lower() in lowered_keys:
-                    series = calendar[column]
-                    if hasattr(series, "iloc"):
-                        return series.iloc[0]
-                    return series
-    except Exception:
-        pass
-
-    return None
-
-
-def _default_fast_data(ticker: str) -> dict:
+def _default_fast_data(ticker: str) -> dict[str, Any]:
+    """Return a safe fallback stock data dictionary when upstream fetches fail."""
     return {
         "company_name": ticker,
         "sector": "Unknown",
@@ -185,128 +130,59 @@ def _default_fast_data(ticker: str) -> dict:
         "next_dividend_date": None,
         "next_dividend_amount": None,
         "next_earnings": None,
+        "source": "unavailable",
+        "as_of": None,
+        "fetched_at": utc_now().isoformat(),
+        "freshness": "unavailable",
+        "delay_label": "Market data unavailable",
     }
 
 
-def _collect_fast_data(ticker: str) -> dict:
+def _collect_fast_data(ticker: str) -> dict[str, Any]:
+    """Synchronously collect snapshot and supplemental fundamentals for legacy tool callers."""
     try:
-        ticker_obj = yf.Ticker(ticker)
-        _raw_info = ticker_obj.info
-        info = _raw_info if isinstance(_raw_info, dict) else {}
-        ticker_info = info
+        adapter = YFinanceAdapter()
+        snap = adapter.fetch_snapshot(ticker, include_extended=True)
+        supp = adapter.fetch_supplemental_info(ticker)
+        info = supp.get("info") if isinstance(supp.get("info"), dict) else {}
+        calendar = supp.get("calendar")
 
-        history = ticker_obj.history(period="5d", interval="1d", auto_adjust=False)
+        raw_de = _to_float(info.get("debtToEquity"))
+        debt_equity: float | str = round(raw_de / 100.0, 2) if raw_de is not None else "N/A"
+        rev = _to_float(info.get("revenueGrowth"))
+        revenue_growth = f"{round(rev * 100, 1)}%" if rev is not None else "N/A"
+        pm = _to_float(info.get("profitMargins"))
+        profit_margins = f"{round(pm * 100, 1)}%" if pm is not None else "N/A"
+        analyst = info.get("recommendationKey") or info.get("averageAnalystRating")
+        recommendation = str(analyst).replace("-", " ").title() if analyst else "N/A"
 
-        current_price = _to_float(info.get("currentPrice"))
-        if current_price is None:
-            current_price = _to_float(info.get("regularMarketPrice"))
-
-        if current_price is None and not history.empty:
-            current_price = _to_float(history["Close"].iloc[-1])
-
-        previous_close = _to_float(info.get("regularMarketPreviousClose"))
-        if previous_close is None and len(history.index) >= 2:
-            previous_close = _to_float(history["Close"].iloc[-2])
-
-        change_rs = None
-        change_pct = None
-        if current_price is not None and previous_close not in (None, 0):
-            change_rs = round(current_price - previous_close, 2)
-            change_pct = round(((current_price - previous_close) / previous_close) * 100.0, 2)
-
-        volume = _to_float(info.get("volume"))
-        if volume is None:
-            volume = _to_float(info.get("regularMarketVolume"))
-
-        average_volume = _to_float(info.get("averageVolume"))
-        if average_volume is None:
-            average_volume = _to_float(info.get("averageVolume10days"))
-
-        volume_ratio = _safe_div(volume, average_volume)
-        if volume_ratio is not None:
-            volume_ratio = round(volume_ratio, 2)
-
-        calendar = ticker_obj.calendar
-
-        next_dividend_date = _format_date(
-            _extract_calendar_value(
-                calendar,
-                ["Dividend Date", "Ex-Dividend Date", "Next Dividend Date"],
+        next_dividend_date = None
+        next_dividend_amount = _to_float(info.get("dividendRate"), digits=2)
+        next_earnings = None
+        if isinstance(calendar, dict):
+            next_dividend_date = _format_date(
+                calendar.get("Dividend Date") or calendar.get("Ex-Dividend Date")
             )
-        )
-        next_dividend_amount = _to_float(
-            _extract_calendar_value(calendar, ["Dividend", "Dividend Value", "Dividend Amount"]),
-            digits=2,
-        )
-        if next_dividend_amount is None:
-            next_dividend_amount = _to_float(info.get("dividendRate"), digits=2)
-
-        earnings_date = _extract_calendar_value(
-            calendar,
-            [
-                "Earnings Date",
-                "Next Earnings Date",
-            ],
-        )
-        if isinstance(earnings_date, list):
-            earnings_date = earnings_date[0] if earnings_date else None
-        if hasattr(earnings_date, "isoformat"):
-            earnings_date = earnings_date.isoformat()
-        elif isinstance(earnings_date, list) and len(earnings_date) > 0:
-            item = earnings_date[0]
-            earnings_date = item.isoformat() if hasattr(item, "isoformat") else str(item)
-        else:
-            earnings_date = None
-        next_earnings = earnings_date
-
-        pe_ratio = round(ticker_info.get("trailingPE") or 0, 2)
-
-        raw = ticker_info.get("debtToEquity")
-        if raw is not None:
-            debt_equity = round(raw / 100, 2)
-        else:
-            debt_equity = "N/A"
-
-        revenue_growth = ticker_info.get("revenueGrowth")
-        if revenue_growth is not None:
-            revenue_growth = f"{round(float(revenue_growth) * 100, 1)}%"
-        else:
-            revenue_growth = "N/A"
-
-        profit_margins = ticker_info.get("profitMargins")
-        if profit_margins is not None:
-            profit_margins = f"{round(float(profit_margins) * 100, 1)}%"
-        else:
-            profit_margins = "N/A"
-
-        # Fallback chain for analyst_rating: handles both US and Indian stock key variations
-        analyst_rating = (
-            ticker_info.get("recommendationKey") or
-            ticker_info.get("averageAnalystRating") or
-            None
-        )
-        if analyst_rating:
-            analyst_rating = analyst_rating.replace("-", " ").title()
-        else:
-            analyst_rating = "N/A"
-
-        recommendation = analyst_rating
+            earnings = calendar.get("Earnings Date")
+            if isinstance(earnings, list):
+                earnings = earnings[0] if earnings else None
+            next_earnings = _format_date(earnings)
 
         return {
-            "company_name": str(info.get("longName") or info.get("shortName") or ticker).strip(),
-            "sector": str(info.get("sector") or "Unknown").strip(),
-            "industry": str(info.get("industry") or "Unknown").strip(),
-            "price": current_price,
-            "change_pct": change_pct,
-            "change_rs": change_rs,
-            "volume": volume,
-            "average_volume": average_volume,
-            "volume_ratio": volume_ratio,
-            "unusual_volume": bool(volume_ratio and volume_ratio > 2.0),
-            "week52_high": _to_float(info.get("fiftyTwoWeekHigh")),
-            "week52_low": _to_float(info.get("fiftyTwoWeekLow")),
-            "market_cap": _to_float(info.get("marketCap")),
-            "pe_ratio": pe_ratio,
+            "company_name": snap.get("company_name") or ticker,
+            "sector": snap.get("sector") or "Unknown",
+            "industry": snap.get("industry") or "Unknown",
+            "price": snap.get("current_price"),
+            "change_pct": snap.get("change_pct"),
+            "change_rs": snap.get("change_rs"),
+            "volume": snap.get("volume"),
+            "average_volume": snap.get("average_volume"),
+            "volume_ratio": snap.get("volume_ratio"),
+            "unusual_volume": bool(snap.get("unusual_volume")),
+            "week52_high": snap.get("week52_high"),
+            "week52_low": snap.get("week52_low"),
+            "market_cap": snap.get("market_cap"),
+            "pe_ratio": round(_to_float(info.get("trailingPE")) or 0.0, 2),
             "debt_equity": debt_equity,
             "revenue_growth": revenue_growth,
             "profit_margins": profit_margins,
@@ -314,54 +190,27 @@ def _collect_fast_data(ticker: str) -> dict:
             "next_dividend_date": next_dividend_date,
             "next_dividend_amount": next_dividend_amount,
             "next_earnings": next_earnings,
+            "source": "yfinance",
+            "as_of": snap.get("as_of"),
+            "fetched_at": utc_now().isoformat(),
+            "freshness": "delayed",
+            "delay_label": "NSE delayed (~15m) / EOD via yfinance",
         }
     except Exception as exc:
         logger.warning("stock-intel fast data fetch failed for %s: %s", ticker, exc)
         return _default_fast_data(ticker)
 
 
-def _build_sentiment(scored_headlines: list[dict]) -> tuple[str, float, list[str]]:
-    if not scored_headlines:
-        return "Neutral", 0.0, []
-
-    label_counts = Counter(
-        str(item.get("label", "neutral")).strip().lower()
-        for item in scored_headlines
-    )
-
-    positive = label_counts.get("positive", 0)
-    negative = label_counts.get("negative", 0)
-    neutral = label_counts.get("neutral", 0)
-    total = len(scored_headlines)
-
-    if positive > negative and positive > neutral:
-        badge = "Positive"
-    elif negative > positive and negative > neutral:
-        badge = "Negative"
-    else:
-        badge = "Neutral"
-
-    winning_count = max(positive, negative, neutral)
-    confidence = round(winning_count / total, 2) if total > 0 else 0.0
-
-    top_headlines = [
-        str(item.get("headline", "")).strip()
-        for item in scored_headlines
-        if str(item.get("headline", "")).strip()
-    ][:3]
-
-    return badge, confidence, top_headlines
-
-
 def _build_prompt(
     ticker: str,
-    fast_data: dict,
-    technicals: dict,
+    fast_data: dict[str, Any],
+    technicals: dict[str, Any],
     sentiment_badge: str,
     news_context_str: str,
     top_headlines: list[str],
-    portfolio_context: dict | None,
+    portfolio_context: dict[str, Any] | None,
 ) -> str:
+    """Build the Gemini analysis prompt grounded in cached market, fundamental, and news signals."""
     company_name = fast_data.get("company_name") or ticker
     sector = fast_data.get("sector") or "Unknown"
     industry = fast_data.get("industry") or "Unknown"
@@ -420,7 +269,7 @@ Technical Signals:
 - Pattern: {technicals.get("pattern", "N/A")}
     - RSI Zone: {_rsi_zone(technicals.get('rsi'))}
 
-News & Sentiment (FinBERT: {sentiment_badge}):
+News & Sentiment (Gemini News Sentiment: {sentiment_badge}):
 {news_context_str}
 
 Top 3 News Headlines:
@@ -445,16 +294,16 @@ Fundamentals:
 - Revenue Growth: {fast_data.get("revenue_growth", "N/A")}
 - Profit Margin: {fast_data.get("profit_margins", "N/A")}
 - Analyst Rating: {fast_data.get("recommendation", "N/A")}
-- 52W Position: {'Near 52W High (top 10%)' if (w52_high and price and price > 0.9 * w52_high) else 'Near 52W Low (bottom 10%)' if (w52_low and price and price < 1.1 * w52_low) else 'Mid-range'}
+- 52W Position: {'Near 52W High (top 10%)' if (w52_high and price and isinstance(w52_high, (int, float)) and isinstance(price, (int, float)) and price > 0.9 * w52_high) else 'Near 52W Low (bottom 10%)' if (w52_low and price and isinstance(w52_low, (int, float)) and isinstance(price, (int, float)) and price < 1.1 * w52_low) else 'Mid-range'}
 {portfolio_line}
 
-Base action_signal on confluence: if 2+ of (RSI signal, MACD signal, FinBERT sentiment, analyst rating) agree → signal that direction. If conflicting → HOLD.
+Base action_signal on confluence: if 2+ of (RSI signal, MACD signal, News sentiment, analyst rating) agree → signal that direction. If conflicting → HOLD.
 
 Respond ONLY in this exact JSON format with no markdown:
 {{
   "news_reasoning": "2 sentences explaining why this stock moved today based on the news and price action",
-    "ripple_effect": "2-3 concise sentences on second-order effects covering sector peers, supply chain links, and index movement",
-  "contradiction": "1 sentence if FinBERT sentiment contradicts price direction, empty string if they agree",
+  "ripple_effect": "2-3 concise sentences on second-order effects covering sector peers, supply chain links, and index movement",
+  "contradiction": "1 sentence if news sentiment contradicts price direction, empty string if they agree",
   "fundamental_verdict": "1 sentence on fundamental health based on P/E, margins, debt, analyst view",
   "volume_reasoning": "1 sentence explaining unusual volume if present, empty string if normal volume",
   "action_signal": "exactly one of: BUY / HOLD / SELL — based on technical + fundamental + sentiment confluence. Must be a single word."
@@ -463,18 +312,18 @@ Respond ONLY in this exact JSON format with no markdown:
 
 
 def _ensure_two_to_three_sentences(text: str, fallback: str) -> str:
+    """Validate that generated commentary contains 2-3 sentences or substitute fallback."""
     cleaned = str(text or "").strip()
     if not cleaned:
         return fallback
-
     parts = [part.strip() for part in re.split(r"(?<=[.!?])\s+", cleaned) if part.strip()]
     if len(parts) < 2:
         return fallback
-
     return " ".join(parts[:3])
 
 
-def _parse_gemini_json(raw_text: str) -> dict:
+def _parse_gemini_json(raw_text: str) -> dict[str, str]:
+    """Parse Gemini's structured JSON intelligence response with safe defaults."""
     fallback = {
         "news_reasoning": NEWS_REASONING_FALLBACK,
         "ripple_effect": RIPPLE_EFFECT_FALLBACK,
@@ -483,7 +332,6 @@ def _parse_gemini_json(raw_text: str) -> dict:
         "volume_reasoning": "",
         "action_signal": "HOLD",
     }
-
     try:
         cleaned = (raw_text or "").strip()
         if cleaned.startswith("```"):
@@ -493,9 +341,10 @@ def _parse_gemini_json(raw_text: str) -> dict:
             return fallback
 
         news_reasoning = str(parsed.get("news_reasoning", "") or "").strip()
-        ripple_effect = str(parsed.get("ripple_effect", "") or "").strip()
-        ripple_effect = _ensure_two_to_three_sentences(ripple_effect, RIPPLE_EFFECT_FALLBACK)
-
+        ripple_effect = _ensure_two_to_three_sentences(
+            str(parsed.get("ripple_effect", "") or "").strip(),
+            RIPPLE_EFFECT_FALLBACK,
+        )
         return {
             "news_reasoning": news_reasoning or NEWS_REASONING_FALLBACK,
             "ripple_effect": ripple_effect,
@@ -515,32 +364,97 @@ async def get_stock_intel(
     current_user: dict = Depends(get_current_user),
     holdings_collection: AsyncIOMotorCollection = Depends(get_holdings_collection),
 ):
-    normalized_ticker = str(ticker).strip().upper()
+    """Assemble full stock intelligence using MarketDataService, FundamentalsService, and NewsService."""
+    try:
+        normalized_ticker = normalize_nse_ticker(ticker, allow_index=False, strict_nse=True)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
-    with _stock_intel_news_lock:
-        articles = _stock_intel_news_cache.get(normalized_ticker)
+    market_service = get_market_data_service()
+    fundamentals_service = get_fundamentals_service()
+    news_service = get_news_service()
 
-    if articles is None:
-        articles = await asyncio.to_thread(fetch_news_articles, normalized_ticker)
-        with _stock_intel_news_lock:
-            _stock_intel_news_cache[normalized_ticker] = articles
-
-    fast_data_task = asyncio.to_thread(_collect_fast_data, normalized_ticker)
-    technicals_task = asyncio.to_thread(get_technical_indicators, normalized_ticker)
-
-    fast_data, technicals = await asyncio.gather(
-        fast_data_task,
-        technicals_task,
+    snapshot, tech_result, bundle, sentiment_res, news_feed = await asyncio.gather(
+        market_service.get_snapshot(normalized_ticker, include_extended=True, strict_nse=True),
+        market_service.get_technical_indicators(normalized_ticker, strict_nse=True),
+        fundamentals_service.get_bundle(normalized_ticker, strict_nse=True),
+        news_service.get_stock_sentiment(normalized_ticker, strict_nse=True),
+        news_service.get_ticker_news(normalized_ticker, strict_nse=True),
         return_exceptions=True,
     )
 
-    if isinstance(fast_data, Exception):
-        logger.warning("stock-intel fast data task failed for %s: %s", normalized_ticker, fast_data)
-        fast_data = _default_fast_data(normalized_ticker)
+    if isinstance(snapshot, Exception):
+        logger.warning("stock-intel snapshot failed for %s: %s", normalized_ticker, snapshot)
+        snapshot_data: dict[str, Any] = _default_fast_data(normalized_ticker)
+    else:
+        snapshot_data = snapshot.model_dump(mode="json")
 
-    if isinstance(technicals, Exception):
-        logger.warning("stock-intel technical task failed for %s: %s", normalized_ticker, technicals)
-        technicals = get_technical_indicators(normalized_ticker)
+    if isinstance(tech_result, Exception):
+        logger.warning("stock-intel technicals failed for %s: %s", normalized_ticker, tech_result)
+        technicals = await asyncio.to_thread(get_technical_indicators, normalized_ticker)
+    else:
+        technicals = tech_result.model_dump(mode="json")
+
+    if isinstance(bundle, Exception):
+        logger.warning("stock-intel fundamentals failed for %s: %s", normalized_ticker, bundle)
+        bundle_dict: dict[str, Any] = {}
+        fin_dict: dict[str, Any] = {}
+        prof_dict: dict[str, Any] = {}
+        sh_dict: dict[str, Any] = {}
+        ca_dict: dict[str, Any] = {}
+    else:
+        bundle_dict = bundle.model_dump(mode="json")
+        fin_dict = bundle_dict.get("financials", {})
+        prof_dict = bundle_dict.get("profile", {})
+        sh_dict = bundle_dict.get("shareholding", {})
+        ca_dict = bundle_dict.get("corporate_actions", {})
+
+    if isinstance(sentiment_res, Exception):
+        sentiment_dict = {
+            "badge": "Neutral",
+            "confidence": 0.0,
+            "headlines": [],
+            "source": "unavailable",
+            "as_of": None,
+            "fetched_at": utc_now().isoformat(),
+            "freshness": "unavailable",
+        }
+    else:
+        sentiment_dict = sentiment_res.model_dump(mode="json")
+
+    if isinstance(news_feed, Exception):
+        articles: list[dict[str, Any]] = []
+    else:
+        articles = [item.model_dump(mode="json") for item in news_feed.articles]
+
+    fast_data = {
+        "company_name": prof_dict.get("company_name") or snapshot_data.get("company_name") or normalized_ticker,
+        "sector": prof_dict.get("sector") or "Unknown",
+        "industry": prof_dict.get("industry") or "Unknown",
+        "price": snapshot_data.get("current_price"),
+        "change_pct": snapshot_data.get("change_pct"),
+        "change_rs": snapshot_data.get("change_rs"),
+        "volume": snapshot_data.get("volume"),
+        "average_volume": snapshot_data.get("average_volume"),
+        "volume_ratio": snapshot_data.get("volume_ratio"),
+        "unusual_volume": bool(snapshot_data.get("unusual_volume")),
+        "week52_high": snapshot_data.get("week52_high"),
+        "week52_low": snapshot_data.get("week52_low"),
+        "market_cap": fin_dict.get("market_cap") or prof_dict.get("market_cap") or snapshot_data.get("market_cap"),
+        "pe_ratio": fin_dict.get("pe_ratio") if fin_dict.get("pe_ratio") is not None else 0.0,
+        "pb_ratio": fin_dict.get("pb_ratio"),
+        "roe": fin_dict.get("roe"),
+        "debt_equity": fin_dict.get("debt_equity") if fin_dict.get("debt_equity") is not None else "N/A",
+        "revenue_growth": fin_dict.get("revenue_growth") or "N/A",
+        "profit_margins": fin_dict.get("profit_margins") or "N/A",
+        "recommendation": fin_dict.get("recommendation") or "N/A",
+        "next_dividend_date": ca_dict.get("next_dividend_date"),
+        "next_dividend_amount": ca_dict.get("next_dividend_amount"),
+        "next_earnings": ca_dict.get("next_earnings"),
+    }
 
     user_holdings = await holdings_collection.find(
         {"userId": current_user.get("_id")}
@@ -553,15 +467,15 @@ async def get_stock_intel(
             for h in user_holdings
             if str(h.get("assetType", "stock")).strip().lower() == "stock"
         })
-
-        stock_infos = await asyncio.gather(
-            *[asyncio.to_thread(get_stock_info, holding_ticker) for holding_ticker in unique_tickers]
-        ) if unique_tickers else []
-
-        price_by_ticker = {}
-        for holding_ticker, stock_info in zip(unique_tickers, stock_infos):
-            current_price = _to_float(stock_info.get("currentPrice")) or 0.0
-            price_by_ticker[holding_ticker] = current_price
+        snapshots_map = (
+            await market_service.get_snapshots_batch(unique_tickers, include_extended=False)
+            if unique_tickers
+            else {}
+        )
+        price_by_ticker = {
+            t: float(snap.current_price or 0.0)
+            for t, snap in snapshots_map.items()
+        }
 
         total_portfolio_value = 0.0
         matched_holding = None
@@ -571,9 +485,7 @@ async def get_stock_intel(
             holding_ticker = str(holding.get("ticker", "")).strip().upper()
             quantity = _to_float(holding.get("quantity")) or 0.0
             current_price = price_by_ticker.get(holding_ticker, 0.0)
-
             total_portfolio_value += current_price * quantity
-
             if matched_holding is None and holding_ticker == normalized_ticker:
                 matched_holding = holding
                 matched_current_price = current_price
@@ -583,131 +495,130 @@ async def get_stock_intel(
             buy_price = _to_float(matched_holding.get("buyPrice"))
             holding_value = matched_current_price * quantity
             holding_pct = (holding_value / total_portfolio_value) * 100.0
-
-            pnl_pct = 0.0
-            if buy_price not in (None, 0):
-                pnl_pct = ((matched_current_price - buy_price) / buy_price) * 100.0
-
+            pnl_pct = (
+                ((matched_current_price - buy_price) / buy_price) * 100.0
+                if buy_price not in (None, 0)
+                else 0.0
+            )
             buy_date_value = matched_holding.get("buyDate")
             buy_date = None
             if isinstance(buy_date_value, datetime):
                 buy_date = buy_date_value.date()
             elif isinstance(buy_date_value, date):
                 buy_date = buy_date_value
-            elif hasattr(buy_date_value, "to_pydatetime"):
-                try:
-                    buy_date = buy_date_value.to_pydatetime().date()
-                except Exception:
-                    buy_date = None
             elif isinstance(buy_date_value, str):
                 try:
                     buy_date = datetime.fromisoformat(buy_date_value.replace("Z", "+00:00")).date()
                 except Exception:
                     buy_date = None
-
             days_held = (date.today() - buy_date).days if buy_date else 0
-
             portfolio_context = {
                 "holding_pct": holding_pct,
                 "pnl_pct": pnl_pct,
                 "days_held": days_held,
             }
 
-    # Build enriched news context for Gemini with top 3 headlines and summaries (if available).
-    news_context_lines = []
     top_articles = articles[:3]
+    news_context_lines = []
     for index, art in enumerate(top_articles, start=1):
-        title = _truncate(art.get("title", ""), 120).strip() or "No headline provided"
-        summary = _truncate(art.get("summary", ""), 220).strip()
+        title = _truncate_text(art.get("title", ""), 120).strip() or "No headline provided"
+        summary = _truncate_text(art.get("summary") or art.get("description") or "", 220).strip()
         if summary:
             news_context_lines.append(f"{index}. Headline: {title} | Summary: {summary}")
         else:
             news_context_lines.append(f"{index}. Headline: {title} | Summary: Not available")
-
     if len(top_articles) < 3:
         for index in range(len(top_articles) + 1, 4):
             news_context_lines.append(
                 f"{index}. Headline: No additional headline available | Summary: Not available"
             )
-    news_context_str = (
-        "\n".join(news_context_lines)
-        if news_context_lines
-        else "No major headlines"
-    )
+    news_context_str = "\n".join(news_context_lines) if news_context_lines else "No major headlines"
 
-    placeholder_top_headlines = [
-        _truncate(art.get("title", ""), 120).strip()
-        for art in top_articles
-        if _truncate(art.get("title", ""), 120).strip()
+    sentiment_headlines = sentiment_dict.get("headlines") or []
+    top_headlines = [
+        _truncate_text(str(item.get("headline", "")), 120).strip()
+        for item in sentiment_headlines[:3]
+        if str(item.get("headline", "")).strip()
     ]
+    if not top_headlines:
+        top_headlines = [
+            _truncate_text(art.get("title", ""), 120).strip()
+            for art in top_articles
+            if _truncate_text(art.get("title", ""), 120).strip()
+        ]
 
+    sentiment_badge = str(sentiment_dict.get("badge", "Neutral") or "Neutral")
     prompt = _build_prompt(
         normalized_ticker,
         fast_data=fast_data,
         technicals=technicals,
-        sentiment_badge="Analyzing...",
+        sentiment_badge=sentiment_badge,
         news_context_str=news_context_str,
-        top_headlines=placeholder_top_headlines,
+        top_headlines=top_headlines,
         portfolio_context=portfolio_context,
     )
 
-    finbert_inputs = _prepare_finbert_inputs(articles)
-    cache_key_sentiment = normalized_ticker
-    if cache_key_sentiment in _stock_intel_sentiment_cache:
-        scored_headlines = _stock_intel_sentiment_cache[cache_key_sentiment]
-    else:
-        scored_headlines = await run_finbert_scored(finbert_inputs) if finbert_inputs else []
-        _stock_intel_sentiment_cache[cache_key_sentiment] = scored_headlines
-
     cache_key_gemini = f"{normalized_ticker}:{date.today().isoformat()}"
-    if cache_key_gemini in _stock_intel_gemini_cache:
-        gemini_raw = _stock_intel_gemini_cache[cache_key_gemini]
-    else:
+    with _gemini_cache_lock:
+        gemini_raw = _stock_intel_gemini_cache.get(cache_key_gemini)
+    if gemini_raw is None:
         gemini_raw = await asyncio.to_thread(get_gemini_response, prompt)
-        _stock_intel_gemini_cache[cache_key_gemini] = gemini_raw
+        with _gemini_cache_lock:
+            _stock_intel_gemini_cache[cache_key_gemini] = gemini_raw
 
-    # Build a lookup by headline text instead of positional index
-    score_lookup = {
-        item["headline"]: item
-        for item in scored_headlines
-    }
-
-    sentiment_input = []
-    for art in articles:
-        title = art.get("title", "").strip()
-        sc = score_lookup.get(title, {})
-        sentiment_input.append({
-            "headline": title,
-            "label": sc.get("label", "neutral"),
-            "score": sc.get("score", 0.0),
-        })
-
-    sentiment_badge, sentiment_confidence, top_headlines = _build_sentiment(
-        sentiment_input
-    )
     gemini_data = _parse_gemini_json(gemini_raw)
 
+    # Background RAG ingestion for ticker news with Gemini sentiment labels.
+    score_by_title = {
+        str(item.get("headline", "")).strip(): item
+        for item in sentiment_headlines
+        if item.get("headline")
+    }
     enriched_articles = []
-    score_by_title = {item["headline"]: item for item in sentiment_input}
     for article in articles:
         title = str(article.get("title", "")).strip()
         score_item = score_by_title.get(title, {})
-        enriched_articles.append({
-            "ticker": normalized_ticker,
-            "company": normalized_ticker.replace(".NS", "").replace(".BO", ""),
-            "title": title,
-            "description": str(article.get("summary", "") or "").strip() or None,
-            "content": None,
-            "url": str(article.get("articleUrl", "") or "").strip(),
-            "publisher": str(article.get("sourceName", "") or "").strip(),
-            "published_at": _parse_published_at(article.get("pubDate")),
-            "sentiment": str(score_item.get("label", "neutral") or "neutral"),
-            "sentiment_score": float(score_item.get("score", 0.0) or 0.0),
-        })
-
+        enriched_articles.append(
+            {
+                "ticker": normalized_ticker,
+                "company": normalized_ticker.replace(".NS", "").replace(".BO", ""),
+                "title": title,
+                "description": str(article.get("summary") or article.get("description") or "").strip() or None,
+                "content": None,
+                "url": str(article.get("articleUrl") or article.get("url") or "").strip(),
+                "publisher": str(article.get("sourceName") or article.get("source") or "").strip(),
+                "published_at": _parse_published_at(article.get("published_at") or article.get("pubDate")),
+                "sentiment": str(score_item.get("label", "neutral") or "neutral"),
+                "sentiment_score": float(score_item.get("score", 0.0) or 0.0),
+            }
+        )
     background_tasks.add_task(embed_and_store_articles, enriched_articles)
 
+    has_sh = any(
+        sh_dict.get(k) is not None
+        for k in ("promoter_pct", "fii_pct", "dii_pct", "public_pct")
+    )
+    institutional_flow = (
+        {
+            "available": True,
+            "promoter_pct": sh_dict.get("promoter_pct"),
+            "fii_pct": sh_dict.get("fii_pct"),
+            "dii_pct": sh_dict.get("dii_pct"),
+            "mutual_fund_pct": sh_dict.get("mutual_fund_pct"),
+            "public_pct": sh_dict.get("public_pct"),
+            "source": sh_dict.get("source"),
+            "as_of": sh_dict.get("as_of"),
+        }
+        if has_sh
+        else {
+            "available": False,
+            "message": "FII/DII shareholding requires BharatStock or IndianAPI key",
+        }
+    )
+
     return {
+        "ticker": normalized_ticker,
+        "isin": bundle_dict.get("isin") or snapshot_data.get("isin"),
         "price_snapshot": {
             "price": fast_data.get("price"),
             "change_pct": fast_data.get("change_pct"),
@@ -715,6 +626,10 @@ async def get_stock_intel(
             "week52_high": fast_data.get("week52_high"),
             "week52_low": fast_data.get("week52_low"),
             "market_cap": fast_data.get("market_cap"),
+            "source": snapshot_data.get("source"),
+            "as_of": snapshot_data.get("as_of"),
+            "freshness": snapshot_data.get("freshness"),
+            "delay_label": snapshot_data.get("delay_label"),
         },
         "volume": {
             "today": fast_data.get("volume"),
@@ -730,44 +645,68 @@ async def get_stock_intel(
             "ma_signal": technicals.get("ma_signal"),
             "pattern": technicals.get("pattern"),
             "pattern_explanation": technicals.get("pattern_explanation"),
+            "source": technicals.get("source"),
+            "as_of": technicals.get("as_of"),
+            "freshness": technicals.get("freshness"),
         },
         "sentiment": {
             "badge": sentiment_badge,
-            "confidence": sentiment_confidence,
+            "confidence": float(sentiment_dict.get("confidence", 0.0) or 0.0),
+            "source": sentiment_dict.get("source"),
+            "as_of": sentiment_dict.get("as_of"),
+            "freshness": sentiment_dict.get("freshness"),
             "headlines": [
                 {
-                    "headline": item["headline"],
-                    "summary": next(
-                        (a.get("summary", "") for a in articles
-                         if a["title"] == item["headline"]),
+                    "headline": item.get("headline", ""),
+                    "summary": item.get("summary")
+                    or next(
+                        (
+                            a.get("summary") or a.get("description") or ""
+                            for a in articles
+                            if a.get("title") == item.get("headline")
+                        ),
                         "",
                     ),
                     "label": item.get("label", "neutral"),
+                    "score": item.get("score", 0.0),
                 }
-                for item in sentiment_input
+                for item in sentiment_headlines
             ],
         },
         "events": {
             "next_dividend_date": fast_data.get("next_dividend_date"),
             "next_dividend_amount": fast_data.get("next_dividend_amount"),
             "next_earnings": fast_data.get("next_earnings"),
+            "actions": ca_dict.get("actions", []),
+            "source": ca_dict.get("source"),
+            "as_of": ca_dict.get("as_of"),
+            "freshness": ca_dict.get("freshness"),
         },
         "fundamentals": {
             "pe_ratio": fast_data.get("pe_ratio"),
+            "pb_ratio": fast_data.get("pb_ratio"),
+            "roe": fast_data.get("roe"),
             "debt_equity": fast_data.get("debt_equity"),
             "revenue_growth": fast_data.get("revenue_growth"),
             "profit_margins": fast_data.get("profit_margins"),
             "recommendation": fast_data.get("recommendation"),
             "verdict": gemini_data.get("fundamental_verdict", ""),
+            "source": fin_dict.get("source"),
+            "as_of": fin_dict.get("as_of"),
+            "freshness": fin_dict.get("freshness"),
         },
         "gemini": {
             "news_reasoning": gemini_data.get("news_reasoning", ""),
             "ripple_effect": gemini_data.get("ripple_effect", ""),
             "contradiction": gemini_data.get("contradiction", ""),
             "fundamental_verdict": gemini_data.get("fundamental_verdict", ""),
+            "volume_reasoning": gemini_data.get("volume_reasoning", ""),
+            "action_signal": gemini_data.get("action_signal", "HOLD"),
         },
-        "institutional_flow": {
-            "available": False,
-            "message": "FII/DII data requires NSE data feed integration",
-        },
+        "institutional_flow": institutional_flow,
+        "source": snapshot_data.get("source", "yfinance"),
+        "as_of": snapshot_data.get("as_of") or fin_dict.get("as_of"),
+        "fetched_at": utc_now().isoformat(),
+        "freshness": snapshot_data.get("freshness", "delayed"),
+        "delay_label": snapshot_data.get("delay_label", "NSE delayed (~15m) / EOD via yfinance"),
     }

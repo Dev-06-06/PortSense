@@ -15,9 +15,12 @@ class ToolName(StrEnum):
     PORTFOLIO_SUMMARY = "portfolio_summary"
     SECTOR_ALLOCATION = "sector_allocation"
     CORRELATION_ANALYSIS = "correlation_analysis"
+    RISK_DECOMPOSITION = "risk_decomposition"
+    STRESS_TEST = "stress_test"
     STOCK_FUNDAMENTALS = "stock_fundamentals"
     TECHNICAL_INDICATORS = "technical_indicators"
     MARKET_NEWS = "market_news"
+    WEB_SEARCH = "web_search"
 
 
 class ToolCategory(StrEnum):
@@ -74,12 +77,35 @@ class MarketNewsInput(TickerToolInput):
     limit: int = Field(default=8, ge=1, le=8)
 
 
+class WebSearchInput(StrictModel):
+    """Arguments for live read-only web search."""
+
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=5, ge=1, le=8)
+
+
 class StockFundamentalsInput(TickerToolInput):
     """Arguments for one validated market ticker."""
 
 
+class RiskDecompositionInput(EmptyToolInput):
+    """Arguments for deterministic portfolio volatility decomposition."""
+
+
+class StressTestInput(StrictModel):
+    """Arguments for deterministic portfolio stress testing."""
+
+    custom_shock: float | None = Field(default=None, ge=-0.9, le=0.5)
+
+
 class ToolOutput(StrictModel):
-    """Base for typed tool outputs."""
+    """Base for typed tool outputs with optional financial provenance metadata."""
+
+    source: str | None = Field(default=None, max_length=60)
+    as_of: str | None = Field(default=None, max_length=80)
+    fetched_at: str | None = Field(default=None, max_length=80)
+    freshness: str | None = Field(default=None, max_length=40)
+    delay_label: str | None = Field(default=None, max_length=160)
 
 
 class PortfolioSummaryOutput(ToolOutput):
@@ -132,7 +158,52 @@ class NewsArticle(StrictModel):
 
 
 class MarketNewsOutput(ToolOutput):
+    ticker: str | None = Field(default=None, max_length=30)
     articles: list[NewsArticle] = Field(default_factory=list, max_length=50)
+
+
+class RiskStockContribution(StrictModel):
+    ticker: str = Field(min_length=1, max_length=30)
+    weight_pct: float = Field(ge=0, le=100)
+    beta: float = Field(default=1.0)
+    r_squared: float | None = None
+    annualised_vol_pct: float | None = None
+    systematic_pct: float | None = None
+    idiosyncratic_pct: float | None = None
+
+
+class RiskDecompositionOutput(ToolOutput):
+    portfolio_vol_pct: float | None = None
+    systematic_pct: float | None = None
+    sector_concentration_pct: float | None = None
+    idiosyncratic_pct: float | None = None
+    verdict: str = Field(default="", max_length=500)
+    per_stock: list[RiskStockContribution] = Field(default_factory=list, max_length=50)
+
+
+class StressScenarioResult(StrictModel):
+    id: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=300)
+    market_shock_pct: float
+    total_portfolio_loss: float
+    total_portfolio_loss_pct: float
+    per_stock: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+
+
+class StressTestOutput(ToolOutput):
+    scenarios: list[StressScenarioResult] = Field(default_factory=list, max_length=20)
+
+
+class WebSearchResult(StrictModel):
+    title: str = Field(min_length=1, max_length=500)
+    url: str = Field(min_length=1, max_length=1000)
+    snippet: str = Field(default="", max_length=1000)
+
+
+class WebSearchOutput(ToolOutput):
+    query: str = Field(min_length=1, max_length=500)
+    results: list[WebSearchResult] = Field(default_factory=list, max_length=8)
 
 
 class ToolDefinition(BaseModel):
@@ -159,14 +230,18 @@ class ToolExecutionResult(StrictModel):
     """Result envelope returned by a backend tool executor."""
 
     name: ToolName
+    ticker: str | None = Field(default=None, max_length=30)
     success: bool
     output: (
         PortfolioSummaryOutput
         | SectorAllocationOutput
         | CorrelationAnalysisOutput
+        | RiskDecompositionOutput
+        | StressTestOutput
         | StockFundamentalsOutput
         | TechnicalIndicatorsOutput
         | MarketNewsOutput
+        | WebSearchOutput
         | None
     ) = None
     error: str | None = Field(default=None, max_length=1000)

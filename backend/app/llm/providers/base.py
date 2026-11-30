@@ -1,10 +1,73 @@
-"""Provider-independent contracts for text generation and embeddings."""
+"""Provider-independent contracts for text generation, LangChain chat models, and embeddings."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Mapping, Sequence
+
+
+class ModelTask(StrEnum):
+    """Logical model roles allowing independent provider/model selection per task."""
+
+    ROUTER = "router"
+    GENERATION = "generation"
+    PORTFOLIO_RISK = "portfolio_risk"
+    MARKET_RESEARCH = "market_research"
+    ADVISORY = "advisory"
+
+
+@dataclass(frozen=True)
+class ModelCapabilities:
+    """Declared runtime capabilities verified before invoking provider features."""
+
+    structured_output: bool = True
+    structured_output_strict: bool = False
+    tool_calling: bool = True
+    streaming: bool = True
+    multimodal: bool = False
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    """Normalized token accounting across LLM providers."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
+
+
+class LLMProviderError(RuntimeError):
+    """Normalized base error raised by any model provider adapter."""
+
+
+class ProviderCredentialsError(LLMProviderError):
+    """Raised when required provider API credentials are missing or invalid."""
+
+
+class ProviderQuotaError(LLMProviderError):
+    """Raised when a provider rejects a request due to rate limit or quota exhaustion."""
+
+    def __init__(self, message: str, *, category: str = "other_resource_exhaustion") -> None:
+        super().__init__(message)
+        self.category = category
+
+
+class ProviderCapabilityError(LLMProviderError):
+    """Raised when a selected model does not support a required capability."""
+
+
+class ProviderTimeoutError(LLMProviderError):
+    """Raised when a provider call exceeds the configured timeout."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +156,21 @@ class Embedding:
 
 
 @dataclass(frozen=True)
+class MultimodalEmbeddingInput:
+    """One multimodal embedding item containing text, image bytes, or both."""
+
+    text: str | None = None
+    image_bytes: bytes | None = None
+    mime_type: str = "image/png"
+
+    def __post_init__(self) -> None:
+        has_text = bool(self.text and self.text.strip())
+        has_image = bool(self.image_bytes)
+        if not has_text and not has_image:
+            raise ValueError("MultimodalEmbeddingInput requires text or image_bytes")
+
+
+@dataclass(frozen=True)
 class EmbeddingRequest:
     """Input accepted by an embedding provider."""
 
@@ -159,3 +237,95 @@ class EmbeddingProvider(ABC):
                 model=model,
             )
         )
+
+    def embed_multimodal(
+        self,
+        items: Sequence[MultimodalEmbeddingInput],
+        *,
+        task_type: EmbeddingTask | None = None,
+        dimensions: int | None = None,
+        model: str | None = None,
+    ) -> list[Embedding]:
+        """Embed multimodal (text + optional image) inputs."""
+        if not items:
+            return []
+        if all(item.image_bytes is None and item.text for item in items):
+            return self.embed(
+                EmbeddingRequest(
+                    texts=tuple(str(item.text) for item in items),
+                    task_type=task_type,
+                    dimensions=dimensions,
+                    model=model,
+                )
+            )
+        raise ProviderCapabilityError(
+            "Configured embedding provider does not support multimodal image inputs"
+        )
+
+
+class ChatModelAdapter(ABC):
+    """Provider-independent LangChain chat-model adapter with verified capabilities."""
+
+    provider_name: str
+    model_name: str
+    capabilities: ModelCapabilities
+
+    def require_capability(self, capability: str) -> None:
+        """Verify that the configured model supports the requested feature."""
+        if not bool(getattr(self.capabilities, capability, False)):
+            raise ProviderCapabilityError(
+                f"Provider '{self.provider_name}' model '{self.model_name}' "
+                f"does not support capability '{capability}'"
+            )
+
+    @abstractmethod
+    def get_chat_model(self) -> Any:
+        """Return the underlying LangChain BaseChatModel instance."""
+
+    @abstractmethod
+    def invoke(self, messages: Sequence[Any], **kwargs: Any) -> Any:
+        """Synchronously invoke the chat model with normalized error handling."""
+
+    @abstractmethod
+    async def ainvoke(self, messages: Sequence[Any], **kwargs: Any) -> Any:
+        """Asynchronously invoke the chat model with normalized error handling."""
+
+    @abstractmethod
+    def astream(self, messages: Sequence[Any], **kwargs: Any) -> AsyncIterator[str]:
+        """Asynchronously stream text chunks from the chat model."""
+
+    @abstractmethod
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Any:
+        """Return a Runnable producing validated structured output after capability check."""
+
+    @abstractmethod
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Any:
+        """Return a Runnable with LangChain tools bound after capability check."""
+
+    @abstractmethod
+    def extract_usage(self, response: Any) -> TokenUsage:
+        """Extract normalized token usage metadata from a model response."""
+
+    @abstractmethod
+    def normalize_error(self, error: Exception) -> LLMProviderError:
+        """Map provider-specific exceptions to normalized provider error types."""
+
+
+class EmbeddingModelAdapter(ABC):
+    """Provider-independent LangChain embeddings adapter with dimension tracking."""
+
+    provider_name: str
+    model_name: str
+    dimensions: int
+
+    @abstractmethod
+    def get_embeddings_model(self) -> Any:
+        """Return the underlying LangChain Embeddings instance."""
+
+    @abstractmethod
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        """Embed a batch of documents for indexing."""
+
+    @abstractmethod
+    def embed_query(self, text: str) -> list[float]:
+        """Embed a single retrieval query."""

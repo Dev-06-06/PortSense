@@ -29,4 +29,26 @@ def get_watchlist_collection() -> AsyncIOMotorCollection:
 
 
 def get_users_collection() -> AsyncIOMotorCollection:
+    """Return the MongoDB users collection."""
     return get_database_dependency()["users"]
+
+
+def get_revoked_tokens_collection() -> AsyncIOMotorCollection:
+    """Return the MongoDB revoked_tokens collection used for JWT jti revocation."""
+    return get_database_dependency()["revoked_tokens"]
+
+
+def get_ai_centre_sessions_collection() -> AsyncIOMotorCollection:
+    return get_database_dependency()["ai_centre_sessions"]
+
+
+def get_ai_centre_messages_collection() -> AsyncIOMotorCollection:
+    return get_database_dependency()["ai_centre_messages"]
+
+
+def get_user_memory_collection() -> AsyncIOMotorCollection:
+    return get_database_dependency()["user_memory"]
+
+
+def get_rebalance_plans_collection() -> AsyncIOMotorCollection:
+    return get_database_dependency()["rebalance_plans"]

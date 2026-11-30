@@ -267,6 +267,8 @@ async def main() -> None:
                     "username": DEMO_USERNAME,
                     "email": DEMO_EMAIL,
                     "password": hashed_password,
+                    "role": "USER",
+                    "tokenVersion": 0,
                     "is_demo": True,
                     "isVerified": True,
                     "authProvider": "local",
@@ -286,6 +288,7 @@ async def main() -> None:
                 {
                     "$set": {
                         "password": hashed_password,
+                        "role": "USER",
                         "is_demo": True,
                         "isVerified": True,
                         "authProvider": "local",

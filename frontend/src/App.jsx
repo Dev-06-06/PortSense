@@ -15,7 +15,6 @@ const ComparisonPage = lazy(() => import("./pages/ComparisonPage"));
 const NewsPage = lazy(() => import("./pages/NewsPage"));
 const TaxPage = lazy(() => import("./pages/TaxPage"));
 const CorrelationPage = lazy(() => import("./pages/CorrelationPage"));
-const SentimentPage = lazy(() => import("./pages/SentimentPage"));
 const AccountPage = lazy(() => import("./pages/AccountPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 const KnowledgeBasePage = lazy(() => import("./pages/KnowledgeBase"));
@@ -153,16 +152,6 @@ function App() {
               <ProtectedLayout>
                 <PageTransition>
                   <CorrelationPage />
-                </PageTransition>
-              </ProtectedLayout>
-            }
-          />
-          <Route
-            path="/sentiment"
-            element={
-              <ProtectedLayout>
-                <PageTransition>
-                  <SentimentPage />
                 </PageTransition>
               </ProtectedLayout>
             }

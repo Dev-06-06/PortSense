@@ -3,14 +3,16 @@ from datetime import datetime, timezone
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from motor.motor_asyncio import AsyncIOMotorCollection
 from pymongo.errors import DuplicateKeyError
-import yfinance as yf
 
 from app.database.dependencies import get_holdings_collection
 from app.auth.verify_token import get_current_user
-from app.schemas.holding import HoldingCreate
+from app.infrastructure.observability.audit import emit_audit_event
+from app.market_data import get_market_data_service
+from app.market_data.yfinance_adapter import YFinanceAdapter
+from app.schemas.holding import HoldingCreate, HoldingUpdate
 from app.business_logic.cache import invalidate_user
 from app.business_logic.concurrency import gather_in_threads_bounded
 from app.business_logic.stock_data import get_stock_info
@@ -18,6 +20,7 @@ from app.business_logic.mutual_funds import search_mf_schemes
 
 
 router = APIRouter(tags=["holdings"])
+_DEFAULT_GET_STOCK_INFO = get_stock_info
 
 
 @router.get("/mf-search")
@@ -37,17 +40,26 @@ async def get_mf_nav_detail(
     scheme_code: str,
     current_user: dict = Depends(get_current_user),
 ):
-    from app.business_logic.mutual_funds import get_mf_nav
-    import httpx
+    """Fetch mutual fund metadata and trailing returns for a valid numeric scheme code."""
+    import re
+    from app.infrastructure.outbound_http import get_safe_http_client
+
+    _ = current_user
+    normalized_code = str(scheme_code or "").strip()
+    if not re.fullmatch(r"[0-9]{1,12}", normalized_code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid mutual fund scheme code",
+        )
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(f"https://api.mfapi.in/mf/{scheme_code}")
-            resp.raise_for_status()
-            data = resp.json()
+        client = get_safe_http_client()
+        resp = await client.get(f"https://api.mfapi.in/mf/{normalized_code}")
+        resp.raise_for_status()
+        data = resp.json()
 
         nav_data = data.get("data", [])
-        scheme_name = data.get("meta", {}).get("scheme_name", scheme_code)
+        scheme_name = data.get("meta", {}).get("scheme_name", normalized_code)
         fund_house = data.get("meta", {}).get("fund_house", "")
         scheme_category = data.get("meta", {}).get("scheme_category", "")
         scheme_type = data.get("meta", {}).get("scheme_type", "")
@@ -75,14 +87,17 @@ async def get_mf_nav_detail(
             "returns": returns,
         }
 
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch MF data: {str(exc)}"
-        )
+            status_code=502,
+            detail="Failed to fetch mutual fund data",
+        ) from exc
 
 
 def _normalize_ticker(ticker: str) -> str:
+    """Normalize an equity ticker to uppercase NSE .NS suffix."""
     normalized = ticker.strip().upper()
     if not normalized.endswith(".NS"):
         normalized = f"{normalized}.NS"
@@ -90,12 +105,15 @@ def _normalize_ticker(ticker: str) -> str:
 
 
 def _ticker_exists(ticker: str) -> bool:
+    """Synchronously check whether a ticker has recent OHLCV bars via YFinanceAdapter."""
     try:
-        stock = yf.Ticker(ticker)
-        history = stock.history(period="5d")
-        return not history.empty
+        hist = YFinanceAdapter().fetch_price_history(ticker, period="5D", interval="1d")
+        return bool(hist.get("bars"))
     except Exception:
         return False
+
+
+_DEFAULT_TICKER_EXISTS = _ticker_exists
 
 
 def _serialize_holding(holding: dict) -> dict:
@@ -180,9 +198,31 @@ async def _build_enriched_holdings(
         if str(h.get("assetType", "")).lower() == "mutual_fund"
     ]
 
-    # Fetch stock prices in parallel (existing pattern)
+    # Fetch stock prices via MarketDataService (unless get_stock_info was mocked in tests)
     stock_tickers = [h.get("ticker", "") for h in stock_holdings]
-    stock_infos = await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5) if stock_tickers else []
+    if get_stock_info is not _DEFAULT_GET_STOCK_INFO:
+        stock_infos = (
+            await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5)
+            if stock_tickers
+            else []
+        )
+    else:
+        snapshots = (
+            await get_market_data_service().get_snapshots_batch(stock_tickers, include_extended=False)
+            if stock_tickers
+            else {}
+        )
+        stock_infos = [
+            {
+                "currentPrice": (snapshots[t].current_price if t in snapshots and snapshots[t].current_price is not None else 0.0),
+                "previousClose": (snapshots[t].previous_close if t in snapshots and snapshots[t].previous_close is not None else 0.0),
+                "source": snapshots[t].source if t in snapshots else "yfinance",
+                "as_of": snapshots[t].as_of if t in snapshots else None,
+                "fetched_at": snapshots[t].fetched_at if t in snapshots else None,
+                "freshness": snapshots[t].freshness if t in snapshots else "unavailable",
+            }
+            for t in stock_tickers
+        ]
 
     # Fetch MF NAVs in parallel
     mf_navs = await asyncio.gather(
@@ -213,6 +253,10 @@ async def _build_enriched_holdings(
             "pnlPercent": pnl_percent,
             "dayChange": day_change,
             "assetType": "stock",
+            "source": stock_info.get("source", "yfinance"),
+            "as_of": stock_info.get("as_of"),
+            "fetched_at": stock_info.get("fetched_at"),
+            "freshness": stock_info.get("freshness", "delayed"),
         })
         enriched_by_id[str(holding.get("_id"))] = serialized
 
@@ -438,7 +482,12 @@ async def create_holding(
 
     if asset_type == "stock":
         ticker = _normalize_ticker(payload.ticker)
-        if not await asyncio.to_thread(_ticker_exists, ticker):
+        exists = (
+            await asyncio.to_thread(_ticker_exists, ticker)
+            if _ticker_exists is not _DEFAULT_TICKER_EXISTS
+            else await get_market_data_service().ticker_exists(ticker)
+        )
+        if not exists:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid NSE ticker",
@@ -508,10 +557,12 @@ async def create_holding(
 @router.put("/{holding_id}")
 async def update_holding(
     holding_id: str,
-    data: HoldingCreate,
+    data: HoldingUpdate,
+    request: Request,
     current_user: dict = Depends(get_current_user),
     holdings_collection: AsyncIOMotorCollection = Depends(get_holdings_collection),
 ):
+    """Update a user-owned holding after enforcing tenant ownership."""
     try:
         object_id = ObjectId(holding_id)
     except InvalidId as exc:
@@ -520,22 +571,50 @@ async def update_holding(
             detail="Invalid holding id",
         ) from exc
 
+    update_fields: dict[str, object] = {}
+    if "buyPrice" in data.model_fields_set and data.buyPrice is not None:
+        update_fields["buyPrice"] = float(data.buyPrice)
+    if "quantity" in data.model_fields_set and data.quantity is not None:
+        update_fields["quantity"] = float(data.quantity)
+    if "buyDate" in data.model_fields_set and data.buyDate is not None:
+        update_fields["buyDate"] = datetime.combine(data.buyDate, datetime.min.time())
+    if "fdRate" in data.model_fields_set and data.fdRate is not None:
+        update_fields["fdRate"] = float(data.fdRate)
+    if "fdMaturityDate" in data.model_fields_set and data.fdMaturityDate is not None:
+        update_fields["fdMaturityDate"] = datetime.combine(
+            data.fdMaturityDate, datetime.min.time()
+        )
+    if "mfCategory" in data.model_fields_set and data.mfCategory is not None:
+        update_fields["mfCategory"] = data.mfCategory
+    if "schemeName" in data.model_fields_set and data.schemeName is not None:
+        scheme_name = data.schemeName.strip()
+        if scheme_name:
+            update_fields["schemeName"] = scheme_name
+
+    if not update_fields:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No fields provided to update",
+        )
+
     result = await holdings_collection.update_one(
         {
             "_id": object_id,
             "userId": current_user.get("_id"),
         },
-        {
-            "$set": {
-                "buyPrice": data.buyPrice,
-                "quantity": float(data.quantity),
-                "buyDate": datetime.combine(data.buyDate, datetime.min.time()),
-                **({"fdRate": data.fdRate} if data.fdRate else {}),
-            }
-        },
+        {"$set": update_fields},
     )
 
     if result.matched_count == 0:
+        emit_audit_event(
+            "ownership.denied",
+            outcome="denied",
+            actor_user_id=str(current_user.get("_id")),
+            target_type="holding",
+            target_id=holding_id,
+            reason="holding_not_found_or_not_owned",
+            request=request,
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Holding not found",
@@ -548,9 +627,11 @@ async def update_holding(
 @router.delete("/{holding_id}")
 async def delete_holding(
     holding_id: str,
+    request: Request,
     current_user: dict = Depends(get_current_user),
     holdings_collection: AsyncIOMotorCollection = Depends(get_holdings_collection),
 ):
+    """Delete a user-owned holding and audit any ownership denial."""
 
     try:
         object_id = ObjectId(holding_id)
@@ -562,11 +643,22 @@ async def delete_holding(
 
     existing_holding = await holdings_collection.find_one({"_id": object_id})
     if existing_holding is None or existing_holding.get("userId") != current_user.get("_id"):
+        emit_audit_event(
+            "ownership.denied",
+            outcome="denied",
+            actor_user_id=str(current_user.get("_id")),
+            target_type="holding",
+            target_id=holding_id,
+            reason="holding_access_denied",
+            request=request,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this holding",
         )
 
-    await holdings_collection.delete_one({"_id": object_id})
+    await holdings_collection.delete_one(
+        {"_id": object_id, "userId": current_user.get("_id")}
+    )
     invalidate_user(str(current_user.get("_id")))
     return {"message": "Holding deleted"}

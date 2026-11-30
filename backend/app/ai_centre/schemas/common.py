@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -18,6 +18,14 @@ class AuthenticatedUserContext(StrictModel):
 
     user_id: str = Field(min_length=1)
     roles: frozenset[str] = frozenset()
+
+    @field_validator("user_id")
+    @classmethod
+    def validate_user_id(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("user_id cannot be empty or whitespace")
+        return normalized
 
 
 class QueryFilters(StrictModel):
@@ -53,6 +61,15 @@ class RecentSessionTurn(StrictModel):
     assistant_response: str = Field(min_length=1, max_length=8000)
 
 
+class UserDocumentSummary(StrictModel):
+    """Bounded, non-sensitive metadata for one uploaded personal document."""
+
+    document_id: str = Field(min_length=1, max_length=200)
+    doc_name: str = Field(min_length=1, max_length=500)
+    document_type: str = Field(min_length=1, max_length=100)
+    created_at: datetime | str | None = None
+
+
 class QueryContext(StrictModel):
     """Original and rewritten query plus trusted backend identity."""
 
@@ -62,3 +79,15 @@ class QueryContext(StrictModel):
     recent_session_turns: list[RecentSessionTurn] = Field(
         default_factory=list, max_length=6
     )
+    user_documents: list[UserDocumentSummary] = Field(
+        default_factory=list, max_length=10
+    )
+
+
+def require_user_id(user_id: str | None, *, context: str | None = None) -> str:
+    """Validate and return a non-empty authenticated user_id."""
+    normalized = str(user_id or "").strip()
+    if not normalized:
+        suffix = f" for {context}" if context else ""
+        raise ValueError(f"Authenticated user_id is required{suffix}")
+    return normalized

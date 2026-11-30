@@ -122,6 +122,7 @@ const normalizeSummary = (summary) => {
       asset: found?.asset || item.asset,
       key: item.key,
       color: found?.color || item.color,
+      hasData: Boolean(found),
       totalInvested: Number(found?.totalInvested) || 0,
       currentValue: Number(found?.currentValue) || 0,
       absoluteReturn: Number(found?.absoluteReturn) || 0,
@@ -509,13 +510,13 @@ const ComparisonPage = () => {
                     <p
                       style={{
                         margin: "0 0 6px",
-                        color: "#ffffff",
+                        color: item.hasData ? "#ffffff" : "#64748b",
                         fontSize: "20px",
                         fontWeight: 800,
                         fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
                       }}
                     >
-                      {formatCurrency(item.currentValue)}
+                      {item.hasData ? formatCurrency(item.currentValue) : "No data"}
                     </p>
                     <p
                       style={{

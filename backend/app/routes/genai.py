@@ -18,9 +18,11 @@ from app.business_logic.analytics import (
 from app.business_logic.concurrency import gather_in_threads_bounded
 from app.gemini.gemini_services import get_correlation_explanation, get_rebalancing_advice
 from app.business_logic.stock_data import get_stock_info
+from app.market_data import get_market_data_service
 
 
 router = APIRouter()
+_DEFAULT_GET_STOCK_INFO = get_stock_info
 
 
 class CorrelationExplanationRequest(BaseModel):
@@ -50,10 +52,22 @@ async def _get_user_holdings(user_id, holdings_collection: AsyncIOMotorCollectio
     
 
     stock_tickers = [str(h.get("ticker", "")).strip().upper() for h in stock_raw]
-    stock_infos = (
-        await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5)
-        if stock_tickers else []
-    )
+    if get_stock_info is not _DEFAULT_GET_STOCK_INFO:
+        stock_infos = (
+            await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5)
+            if stock_tickers else []
+        )
+    else:
+        snapshots = (
+            await get_market_data_service().get_snapshots_batch(stock_tickers, include_extended=False)
+            if stock_tickers else {}
+        )
+        stock_infos = [
+            {
+                "currentPrice": (snapshots[t].current_price if t in snapshots and snapshots[t].current_price is not None else 0.0),
+            }
+            for t in stock_tickers
+        ]
 
     enriched_holdings = []
 

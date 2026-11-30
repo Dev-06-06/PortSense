@@ -45,3 +45,21 @@ class HoldingResponse(BaseModel):
             return "equity"
         normalized = str(value).strip().lower()
         return normalized or "equity"
+
+
+class HoldingUpdate(BaseModel):
+    buyDate: Optional[date] = None
+    buyPrice: Optional[float] = None
+    quantity: Optional[float] = None
+    mfCategory: Optional[str] = None
+    fdRate: Optional[float] = None
+    fdMaturityDate: Optional[date] = None
+    schemeName: Optional[str] = None
+
+    @field_validator("mfCategory", mode="before")
+    @classmethod
+    def _normalize_mf_category(cls, value):
+        if value is None:
+            return None
+        normalized = str(value).strip().lower()
+        return normalized or None

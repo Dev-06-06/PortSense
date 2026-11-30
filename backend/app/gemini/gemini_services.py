@@ -1,11 +1,16 @@
 import re
 import logging
 
+from app.ai_centre.prompts.templates import (
+    UNTRUSTED_DATA_BOUNDARY,
+    wrap_untrusted_section,
+)
 from app.llm.model_factory import get_text_provider
 from app.llm.providers.base import GenerationRequest
 from app.llm.providers.gemini import GeminiCredentialsError, GeminiProviderError
 from app.rag import embeddings
 from app.rag import vector_search as rag_service
+from app.rag.ticker_utils import normalize_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +53,15 @@ def _format_user_doc_chunks(chunks: list[dict]) -> str:
 
 
 def build_user_doc_answer_prompt(question: str, chunks: list[dict]) -> str:
-    retrieved_context = _format_user_doc_chunks(chunks)
+    retrieved_context = _format_user_doc_chunks(chunks) or "No retrieved context available."
     return (
         "You are an investment research assistant.\n"
+        f"{UNTRUSTED_DATA_BOUNDARY}\n"
         "Answer ONLY using the retrieved document context.\n"
         "Do not use outside knowledge or speculate.\n"
         "If the uploaded documents do not contain enough information, clearly say so.\n\n"
-        f"Retrieved Context:\n{retrieved_context or 'No retrieved context available.'}\n\n"
-        f"Question:\n{question.strip()}"
+        f"{wrap_untrusted_section('retrieved_context', retrieved_context)}\n\n"
+        f"{wrap_untrusted_section('user_question', question.strip())}"
     )
 
 
@@ -146,10 +152,7 @@ def _format_correlation_pairs(correlation_pairs: object) -> str:
 
 
 def _normalize_portfolio_ticker(ticker: str) -> str:
-    normalized = str(ticker or "").strip().upper()
-    if not normalized:
-        return ""
-    return normalized.replace(".NS", "").replace(".BO", "")
+    return normalize_ticker(ticker)
 
 
 def _extract_portfolio_tickers(holdings: list[dict]) -> list[str]:
@@ -157,6 +160,9 @@ def _extract_portfolio_tickers(holdings: list[dict]) -> list[str]:
     seen: set[str] = set()
 
     for holding in holdings:
+        asset_type = str(holding.get("assetType", "stock") or "stock").strip().lower()
+        if asset_type in {"mutual_fund", "fd"}:
+            continue
         ticker = _normalize_portfolio_ticker(holding.get("ticker", ""))
         if not ticker or ticker in seen:
             continue
@@ -216,10 +222,9 @@ def _format_retrieved_context(chunks: list[dict]) -> str:
 
 def _build_retrieved_context(portfolio_data: dict) -> str:
     holdings = portfolio_data.get("holdings", [])
-    user_id = portfolio_data.get("user_id")
     tickers = _extract_portfolio_tickers(holdings)
 
-    if not tickers or not user_id:
+    if not tickers:
         return ""
 
     query_string = (
@@ -231,12 +236,13 @@ def _build_retrieved_context(portfolio_data: dict) -> str:
         # Query embedding for portfolio-specific RAG retrieval.
         query_embedding = embeddings.embed_query(query_string)
 
-        # Vector retrieval for the current user's holdings and matching tickers.
+        # Restrict rebalancing RAG context to shared market knowledge (admin docs + GNews).
         retrieved_chunks = rag_service.retrieve_context(
             query_embedding=query_embedding,
-            user_id=str(user_id),
+            user_id=None,
             tickers=tickers,
             limit=8,
+            sources=["admin_doc", "gnews"],
         )
 
         if not retrieved_chunks:

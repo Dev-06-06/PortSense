@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import api from "../axios/api";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-
+// Reset a user's password via OTP and revoke all prior sessions on the backend.
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
@@ -19,6 +19,7 @@ export default function ResetPasswordPage() {
     setSuccess("");
   }, [step]);
 
+  // Send a password-reset OTP email via the same-origin API proxy.
   const handleSendEmail = async (event) => {
     event.preventDefault();
     setError("");
@@ -30,26 +31,23 @@ export default function ResetPasswordPage() {
 
     try {
       setSubmitting(true);
-      const response = await fetch(`${API_BASE}/api/auth/forgot-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Failed to send OTP");
-      }
+      await api.post("/api/auth/forgot-password", { email: email.trim() });
 
       setStep(2);
       setSuccess("If an account exists, an OTP has been sent.");
     } catch (err) {
-      setError(err.message || "Something went wrong");
+      setError(
+        err?.response?.data?.detail ||
+          err?.response?.data?.message ||
+          err.message ||
+          "Failed to send OTP",
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Submit the OTP and new password to reset credentials and revoke active sessions.
   const handleReset = async (event) => {
     event.preventDefault();
     setError("");
@@ -66,25 +64,21 @@ export default function ResetPasswordPage() {
 
     try {
       setSubmitting(true);
-      const response = await fetch(`${API_BASE}/api/auth/reset-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          otp: otp.trim(),
-          newPassword,
-        }),
+      await api.post("/api/auth/reset-password", {
+        email: email.trim(),
+        otp: otp.trim(),
+        newPassword,
       });
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Unable to reset password");
-      }
 
       setSuccess("Password reset successful! Redirecting to login...");
       setTimeout(() => navigate("/login"), 2000);
     } catch (err) {
-      setError(err.message || "Something went wrong");
+      setError(
+        err?.response?.data?.detail ||
+          err?.response?.data?.message ||
+          err.message ||
+          "Unable to reset password",
+      );
     } finally {
       setSubmitting(false);
     }

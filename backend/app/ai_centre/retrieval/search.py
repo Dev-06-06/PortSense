@@ -18,9 +18,15 @@ from app.ai_centre.retrieval.schemas import (
     RetrievedDocumentReference,
 )
 from app.rag import embeddings
+from app.rag.index_enforcement import (
+    validate_vector_search_pipeline,
+    verify_collection_vector_index_sync,
+)
+from app.rag.ticker_utils import expand_ticker_variants, tickers_match
 from app.rag.vector_search import (
     EMBEDDING_FIELD,
     VECTOR_SEARCH_INDEX,
+    _gnews_cutoff,
     get_rag_collection,
 )
 
@@ -84,29 +90,54 @@ def _range_query(
     return query
 
 
-def _mongo_filter(request: RetrievalRequest) -> dict[str, Any]:
+from app.ai_centre.schemas.common import require_user_id
+
+
+def _require_user_id(request: RetrievalRequest) -> str:
+    return require_user_id(
+        request.context.authenticated_user.user_id,
+        context="user_documents",
+    )
+
+
+def _mongo_filter(
+    request: RetrievalRequest,
+    *,
+    cutoff: datetime | None = None,
+) -> dict[str, Any]:
     """Build a bounded defense-in-depth filter from typed request values."""
 
-    user_id = request.context.authenticated_user.user_id
+    effective_cutoff = cutoff if cutoff is not None else _gnews_cutoff()
     source_values = _source_values(request.sources)
     source_clauses: list[dict[str, Any]] = []
     if USER_DOCUMENT_SOURCE in source_values:
+        user_id = _require_user_id(request)
         source_clauses.append({"source": USER_DOCUMENT_SOURCE, "user_id": user_id})
-    market_values = source_values & MARKET_DOCUMENT_SOURCES
-    if market_values:
-        source_clauses.append({"source": {"$in": sorted(market_values)}})
+    if "admin_doc" in source_values:
+        source_clauses.append({"source": "admin_doc"})
+    if "gnews" in source_values:
+        source_clauses.append(
+            {"source": "gnews", "published_at": {"$gte": effective_cutoff}}
+        )
 
     clauses: list[dict[str, Any]] = [{"$or": source_clauses}]
-    if request.filters.tickers:
-        clauses.append({"ticker": {"$in": request.filters.tickers}})
+    ticker_variants = expand_ticker_variants(request.filters.tickers)
+    if ticker_variants:
+        clauses.append({"ticker": {"$in": ticker_variants}})
 
     start, end = _date_bounds(request)
     if start is not None or end is not None:
         date_clauses: list[dict[str, Any]] = []
         if "gnews" in source_values:
-            date_clauses.append(
-                {"source": "gnews", "published_at": _range_query(start, end)}
+            gnews_start = (
+                max(start, effective_cutoff)
+                if start is not None
+                else effective_cutoff
             )
+            if end is None or gnews_start < end:
+                date_clauses.append(
+                    {"source": "gnews", "published_at": _range_query(gnews_start, end)}
+                )
         document_sources = source_values & {"admin_doc", USER_DOCUMENT_SOURCE}
         if document_sources:
             date_clauses.append(
@@ -115,17 +146,22 @@ def _mongo_filter(request: RetrievalRequest) -> dict[str, Any]:
                     "created_at": _range_query(start, end),
                 }
             )
-        clauses.append({"$or": date_clauses})
+        clauses.append({"$or": date_clauses} if date_clauses else {"source": {"$in": []}})
     return {"$and": clauses}
 
 
-def _atlas_filter(request: RetrievalRequest) -> dict[str, Any]:
+def _atlas_filter(
+    request: RetrievalRequest,
+    *,
+    cutoff: datetime | None = None,
+) -> dict[str, Any]:
     """Build Atlas Search/Vector Search metadata filters."""
 
-    user_id = request.context.authenticated_user.user_id
+    effective_cutoff = cutoff if cutoff is not None else _gnews_cutoff()
     source_values = _source_values(request.sources)
     source_should: list[dict[str, Any]] = []
     if USER_DOCUMENT_SOURCE in source_values:
+        user_id = _require_user_id(request)
         source_should.append(
             {
                 "compound": {
@@ -136,34 +172,49 @@ def _atlas_filter(request: RetrievalRequest) -> dict[str, Any]:
                 }
             }
         )
-    market_values = source_values & MARKET_DOCUMENT_SOURCES
-    if market_values:
+    if "admin_doc" in source_values:
+        source_should.append({"equals": {"path": "source", "value": "admin_doc"}})
+    if "gnews" in source_values:
         source_should.append(
-            {"in": {"path": "source", "value": sorted(market_values)}}
+            {
+                "compound": {
+                    "filter": [
+                        {"equals": {"path": "source", "value": "gnews"}},
+                        {"range": {"path": "published_at", "gte": effective_cutoff}},
+                    ]
+                }
+            }
         )
 
     filters: list[dict[str, Any]] = [
         {"compound": {"should": source_should, "minimumShouldMatch": 1}}
     ]
-    if request.filters.tickers:
+    ticker_variants = expand_ticker_variants(request.filters.tickers)
+    if ticker_variants:
         filters.append(
-            {"in": {"path": "ticker", "value": request.filters.tickers}}
+            {"in": {"path": "ticker", "value": ticker_variants}}
         )
 
     start, end = _date_bounds(request)
     if start is not None or end is not None:
         ranges: list[dict[str, Any]] = []
         if "gnews" in source_values:
-            ranges.append(
-                {
-                    "compound": {
-                        "filter": [
-                            {"equals": {"path": "source", "value": "gnews"}},
-                            {"range": {"path": "published_at", **_range_query(start, end, path="published_at")}},
-                        ]
-                    }
-                }
+            gnews_start = (
+                max(start, effective_cutoff)
+                if start is not None
+                else effective_cutoff
             )
+            if end is None or gnews_start < end:
+                ranges.append(
+                    {
+                        "compound": {
+                            "filter": [
+                                {"equals": {"path": "source", "value": "gnews"}},
+                                {"range": _range_query(gnews_start, end, path="published_at")},
+                            ]
+                        }
+                    }
+                )
         document_sources = source_values & {"admin_doc", USER_DOCUMENT_SOURCE}
         if document_sources:
             ranges.append(
@@ -171,21 +222,26 @@ def _atlas_filter(request: RetrievalRequest) -> dict[str, Any]:
                     "compound": {
                         "filter": [
                             {"in": {"path": "source", "value": sorted(document_sources)}},
-                            {"range": {"path": "created_at", **_range_query(start, end, path="created_at")}},
+                            {"range": _range_query(start, end, path="created_at")},
                         ]
                     }
                 }
             )
-        filters.append(
-            {"compound": {"should": ranges, "minimumShouldMatch": 1}}
-        )
+        if ranges:
+            filters.append(
+                {"compound": {"should": ranges, "minimumShouldMatch": 1}}
+            )
     return {"compound": {"filter": filters}}
 
 
-def _vector_filter(request: RetrievalRequest) -> dict[str, Any]:
+def _vector_filter(
+    request: RetrievalRequest,
+    *,
+    cutoff: datetime | None = None,
+) -> dict[str, Any]:
     """Build the Mongo-style filter accepted by Atlas Vector Search."""
 
-    return _mongo_filter(request)
+    return _mongo_filter(request, cutoff=cutoff)
 
 
 def _raw_date_in_range(
@@ -214,24 +270,32 @@ def _raw_date_in_range(
 def _allowed_document(
     document: dict[str, Any],
     request: RetrievalRequest,
+    *,
+    cutoff: datetime | None = None,
 ) -> bool:
     source = document.get("source")
-    user_id = request.context.authenticated_user.user_id
     allowed_sources = _source_values(request.sources)
     if source not in allowed_sources:
         return False
-    if source == USER_DOCUMENT_SOURCE and str(document.get("user_id", "")) != user_id:
-        return False
-    if request.filters.tickers and str(document.get("ticker", "")).upper() not in set(
-        request.filters.tickers
+    if source == USER_DOCUMENT_SOURCE:
+        user_id = _require_user_id(request)
+        if str(document.get("user_id", "")).strip() != user_id:
+            return False
+    if request.filters.tickers and not tickers_match(
+        document.get("ticker"), request.filters.tickers
     ):
         return False
     start, end = _date_bounds(request)
-    if start is not None or end is not None:
-        date_field = (
-            "published_at" if document.get("source") == "gnews" else "created_at"
+    if source == "gnews":
+        effective_cutoff = cutoff if cutoff is not None else _gnews_cutoff()
+        gnews_start = (
+            max(start, effective_cutoff) if start is not None else effective_cutoff
         )
-        return _raw_date_in_range(document.get(date_field), start, end)
+        if end is not None and gnews_start >= end:
+            return False
+        return _raw_date_in_range(document.get("published_at"), gnews_start, end)
+    if start is not None or end is not None:
+        return _raw_date_in_range(document.get("created_at"), start, end)
     return True
 
 
@@ -256,8 +320,9 @@ def _to_reference(
     *,
     rank_field: str,
     rank: int,
+    cutoff: datetime | None = None,
 ) -> RetrievedDocumentReference | None:
-    if not _allowed_document(document, request):
+    if not _allowed_document(document, request, cutoff=cutoff):
         return None
     document_id, chunk_id = _stable_ids(document)
     publication_date = document.get("published_at") or document.get("created_at")
@@ -277,6 +342,8 @@ def _to_reference(
         publication_date=publication_date,
         page=document.get("page"),
         section=document.get("section"),
+        r2_key=document.get("r2_key"),
+        page_image_r2_key=document.get("page_image_r2_key"),
         citation=document.get("url") or document.get("doc_name"),
         **{rank_field: rank},
     )
@@ -296,6 +363,8 @@ def vector_search(
         logger.exception("AI Centre query embedding failed")
         raise EmbeddingRetrievalError("Failed to embed retrieval query") from exc
 
+    cutoff = _gnews_cutoff()
+    vector_filter = _vector_filter(request, cutoff=cutoff)
     pipeline = [
         {
             "$vectorSearch": {
@@ -304,7 +373,7 @@ def vector_search(
                 "queryVector": query_vector,
                 "numCandidates": max(request.filters.max_results * 10, 100),
                 "limit": request.filters.max_results,
-                "filter": _vector_filter(request),
+                "filter": vector_filter,
             }
         },
         {
@@ -319,6 +388,10 @@ def vector_search(
                 "doc_name": 1,
                 "doc_id": 1,
                 "chunk_index": 1,
+                "page": 1,
+                "section": 1,
+                "r2_key": 1,
+                "page_image_r2_key": 1,
                 "title": 1,
                 "description": 1,
                 "content": 1,
@@ -332,14 +405,24 @@ def vector_search(
         },
     ]
     try:
+        allow_user_docs = RetrievalSource.USER_DOCUMENTS in request.sources
+        expected_user_id = (
+            _require_user_id(request) if allow_user_docs else None
+        )
+        validate_vector_search_pipeline(
+            pipeline,
+            expected_user_id=expected_user_id,
+            allow_user_docs=allow_user_docs,
+        )
         active_collection = (
             collection if collection is not None else get_rag_collection()
         )
+        verify_collection_vector_index_sync(active_collection)
         documents = list(active_collection.aggregate(pipeline))
         results: list[RetrievedDocumentReference] = []
         for rank, document in enumerate(documents, start=1):
             reference = _to_reference(
-                document, request, rank_field="vector_rank", rank=rank
+                document, request, rank_field="vector_rank", rank=rank, cutoff=cutoff
             )
             if reference is not None:
                 results.append(reference)
@@ -356,6 +439,7 @@ def keyword_search(
 ) -> list[RetrievedDocumentReference]:
     """Run Atlas Search over stored text and available title fields."""
 
+    cutoff = _gnews_cutoff()
     pipeline = [
         {
             "$search": {
@@ -369,7 +453,7 @@ def keyword_search(
                             }
                         }
                     ],
-                    "filter": [_atlas_filter(request)],
+                    "filter": [_atlas_filter(request, cutoff=cutoff)],
                 },
             }
         },
@@ -384,6 +468,10 @@ def keyword_search(
                 "doc_name": 1,
                 "doc_id": 1,
                 "chunk_index": 1,
+                "page": 1,
+                "section": 1,
+                "r2_key": 1,
+                "page_image_r2_key": 1,
                 "title": 1,
                 "description": 1,
                 "content": 1,
@@ -404,7 +492,7 @@ def keyword_search(
         results: list[RetrievedDocumentReference] = []
         for rank, document in enumerate(documents, start=1):
             reference = _to_reference(
-                document, request, rank_field="keyword_rank", rank=rank
+                document, request, rank_field="keyword_rank", rank=rank, cutoff=cutoff
             )
             if reference is not None:
                 results.append(reference)

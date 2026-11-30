@@ -97,6 +97,7 @@ export default function LandingPage() {
     document.title = "PortSense — Know Your Portfolio";
   }, []);
 
+  // Sign in to the demo account using cookie auth and open the dashboard.
   const handleDemoLogin = async () => {
     setDemoLoading(true);
     setDemoError("");
@@ -105,7 +106,7 @@ export default function LandingPage() {
         email: "demo@portsense.in",
         password: "Demo@1234",
       });
-      login(res.data.access_token);
+      await login(res.data?.user);
       navigate("/dashboard");
     } catch {
       setDemoError("Demo unavailable. Try again.");

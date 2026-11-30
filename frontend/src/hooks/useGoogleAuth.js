@@ -3,17 +3,17 @@ import { googleLogin } from "../axios/api";
 import { useAuth } from "./useAuth";
 import { useNavigate } from "react-router-dom";
 
-let isGoogleIdentityInitialized = false;
-
+// Initialize and handle Google Sign-In credential responses using cookie auth.
 export function useGoogleAuth(redirectTo = "/dashboard") {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  // Exchange the Google ID token via cookie-backed /api/auth/google and hydrate AuthContext.
   const handleCredentialResponse = useCallback(
     async (response) => {
       try {
         const data = await googleLogin(response.credential);
-        login(data.token, data.user);
+        await login(data?.user);
         navigate(redirectTo, { replace: true });
       } catch (err) {
         console.error("Google login failed:", err.message);

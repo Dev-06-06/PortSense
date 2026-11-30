@@ -6,7 +6,6 @@ const importers = {
   "/analytics": () => import("../pages/AnalyticsPage"),
   "/tax": () => import("../pages/TaxPage"),
   "/correlation": () => import("../pages/CorrelationPage"),
-  "/sentiment": () => import("../pages/SentimentPage"),
   "/account": () => import("../pages/AccountPage"),
 };
 

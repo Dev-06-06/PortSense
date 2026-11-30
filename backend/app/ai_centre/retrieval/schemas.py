@@ -31,6 +31,8 @@ class RetrievedDocumentReference(StrictModel):
     publication_date: date | datetime | str | None = None
     page: int | None = Field(default=None, ge=1)
     section: str | None = Field(default=None, max_length=500)
+    r2_key: str | None = Field(default=None, max_length=500)
+    page_image_r2_key: str | None = Field(default=None, max_length=500)
     citation: str | None = Field(default=None, max_length=1000)
     vector_rank: int | None = Field(default=None, ge=1)
     keyword_rank: int | None = Field(default=None, ge=1)

@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from app.llm.model_factory import get_embedding_provider
-from app.llm.providers.base import EmbeddingRequest
+from app.llm.providers.base import EmbeddingRequest, MultimodalEmbeddingInput
+from app.rag.index_enforcement import EMBEDDING_DIMENSIONS
+
+
+def _validate_vector_dimensions(vectors: list[list[float]]) -> list[list[float]]:
+    for vec in vectors:
+        if len(vec) != EMBEDDING_DIMENSIONS:
+            raise ValueError(
+                f"Embedding dimensions ({len(vec)}) do not match rag_vector_index ({EMBEDDING_DIMENSIONS})"
+            )
+    return vectors
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed a batch of documents for retrieval.
-
-    Args:
-        texts: Texts to embed.
-
-    Returns:
-        A list of embedding vectors in the same order as the input texts.
-
-    Raises:
-        Provider errors are propagated to the caller.
-    """
-
+    """Embed a batch of documents for retrieval."""
     if not texts:
         return []
 
@@ -28,24 +29,36 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             task_type="RETRIEVAL_DOCUMENT",
         )
     )
-    return [list(embedding.values) for embedding in results]
+    return _validate_vector_dimensions([list(embedding.values) for embedding in results])
+
+
+def embed_multimodal_chunks(
+    items: Sequence[MultimodalEmbeddingInput],
+) -> list[list[float]]:
+    """Embed text + optional page image chunks using Gemini Embedding 2."""
+    if not items:
+        return []
+
+    if all(item.image_bytes is None and item.text for item in items):
+        return embed_texts([str(item.text) for item in items])
+
+    results = get_embedding_provider().embed_multimodal(
+        list(items),
+        task_type="RETRIEVAL_DOCUMENT",
+        dimensions=EMBEDDING_DIMENSIONS,
+    )
+    return _validate_vector_dimensions([list(embedding.values) for embedding in results])
 
 
 def embed_query(text: str) -> list[float]:
-    """Embed a retrieval query.
-
-    Args:
-        text: Query text to embed.
-
-    Returns:
-        The embedding vector for the query.
-
-    Raises:
-        Provider errors are propagated to the caller.
-    """
-
+    """Embed a retrieval query."""
     embedding = get_embedding_provider().embed_one(
         text,
         task_type="RETRIEVAL_QUERY",
     )
-    return list(embedding.values)
+    vector = list(embedding.values)
+    if len(vector) != EMBEDDING_DIMENSIONS:
+        raise ValueError(
+            f"Query embedding dimensions ({len(vector)}) do not match rag_vector_index ({EMBEDDING_DIMENSIONS})"
+        )
+    return vector

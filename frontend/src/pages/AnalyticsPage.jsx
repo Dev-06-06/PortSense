@@ -113,29 +113,6 @@ const formatPercent = (value) => {
   return `${numeric.toFixed(2)}%`;
 };
 
-const parseAdvice = (text) => {
-  if (!text) return { well: "", risks: "", steps: "", outlook: "" };
-
-  // Support both old and new Gemini response formats
-  const wellMatch = text.match(
-    /\*\*(?:What You Did Well|Strengths)[:\*]*\*?\*?([\s\S]*?)(?=\*\*(?:Key Risks|Concentration Risks|Rebalancing)|$)/i,
-  );
-  const risksMatch = text.match(
-    /\*\*(?:Key Risks|Concentration Risks)[:\*]*\*?\*?([\s\S]*?)(?=\*\*(?:Rebalancing|Outlook)|$)/i,
-  );
-  const stepsMatch = text.match(
-    /\*\*(?:Rebalancing Steps|Rebalancing Actions)[:\*]*\*?\*?([\s\S]*?)(?=\*\*Outlook|$)/i,
-  );
-  const outlookMatch = text.match(/\*\*Outlook[:\*]*\*?\*?([\s\S]*?)$/i);
-
-  return {
-    well: wellMatch?.[1]?.trim() || "",
-    risks: risksMatch?.[1]?.trim() || "",
-    steps: stepsMatch?.[1]?.trim() || "",
-    outlook: outlookMatch?.[1]?.trim() || "",
-  };
-};
-
 const AnalyticsPage = () => {
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -167,9 +144,6 @@ const AnalyticsPage = () => {
   const [riskData, setRiskData] = useState(null);
   const [loadingRisk, setLoadingRisk] = useState(true);
   const [error, setError] = useState(null);
-  const [adviceText, setAdviceText] = useState("");
-  const [adviceLoading, setAdviceLoading] = useState(false);
-  const [adviceError, setAdviceError] = useState("");
   const [activeTab, setActiveTab] = useState("Overview");
   const [corrMatrixData, setCorrMatrixData] = useState({
     tickers: [],
@@ -181,24 +155,6 @@ const AnalyticsPage = () => {
   const [expandedPair, setExpandedPair] = useState(null);
   const [explanations, setExplanations] = useState({});
   const [loadingPair, setLoadingPair] = useState(null);
-  // Parse advice text
-  const parsedAdvice = useMemo(() => parseAdvice(adviceText), [adviceText]);
-
-  // Fetch rebalancing advice
-  const onGetAdvice = async () => {
-    setAdviceLoading(true);
-    setAdviceError("");
-    try {
-      const res = await api.post("/api/genai/rebalance");
-      const text = res?.data?.advice;
-      setAdviceText(typeof text === "string" ? text.trim() : "");
-    } catch {
-      setAdviceError("Unable to generate rebalancing advice right now.");
-      setAdviceText("");
-    } finally {
-      setAdviceLoading(false);
-    }
-  };
 
   const onAnalyseStress = async () => {
     setLoadingStress(true);
@@ -313,18 +269,6 @@ const AnalyticsPage = () => {
       }),
     );
     return { tickers, matrix };
-  };
-
-  const getCellVisual = (value, isDiagonal) => {
-    if (isDiagonal) return { background: "#f97316", color: "#111827" };
-    if (value > 0.7) return { background: "#16a34a", color: "#f8fafc" };
-    if (value >= 0.3 && value <= 0.7)
-      return { background: "#4ade80", color: "#111827" };
-    if (value >= -0.3 && value <= 0.3)
-      return { background: "#334155", color: "#e2e8f0" };
-    if (value >= -0.7 && value < -0.3)
-      return { background: "#f87171", color: "#111827" };
-    return { background: "#dc2626", color: "#f8fafc" };
   };
 
   const getStrengthLabel = (value) => {
@@ -488,6 +432,9 @@ const AnalyticsPage = () => {
     if (activeTab === "Correlation" && !corrFetched) {
       fetchCorrelation();
     }
+    if (activeTab === "Risk" && !stressAnalysed && !loadingStress) {
+      onAnalyseStress();
+    }
     // Scroll content area to top when tab changes
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [activeTab]);
@@ -606,6 +553,16 @@ const AnalyticsPage = () => {
               {sectors && (
                 <div style={cardStyle}>
                   <h2 style={sectionTitleStyle}>Sector Breakdown</h2>
+                  <p
+                    style={{
+                      margin: "-0.35rem 0 0.85rem",
+                      color: "#94a3b8",
+                      fontSize: "0.84rem",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Shows how your money is spread across industries. Keeping any single sector under 25–30% helps protect your portfolio if one industry slows down.
+                  </p>
 
                   {loadingSectors ? (
                     <div
@@ -800,6 +757,16 @@ const AnalyticsPage = () => {
               {beta && (
                 <div style={cardStyle}>
                   <h2 style={sectionTitleStyle}>Beta Analysis</h2>
+                  <p
+                    style={{
+                      margin: "-0.35rem 0 0.85rem",
+                      color: "#94a3b8",
+                      fontSize: "0.84rem",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Measures how much your portfolio moves compared to the overall market (Nifty 50 = 1.0). Above 1.0 means bigger swings; below 1.0 means steadier movement.
+                  </p>
 
                   {loadingBeta ? (
                     <p
@@ -874,6 +841,16 @@ const AnalyticsPage = () => {
               {diversification && (
                 <div style={cardStyle}>
                   <h2 style={sectionTitleStyle}>Diversification Score</h2>
+                  <p
+                    style={{
+                      margin: "-0.35rem 0 0.85rem",
+                      color: "#94a3b8",
+                      fontSize: "0.84rem",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Rates how well your investments are spread across sectors, company sizes, and uncorrelated stocks out of 10. Higher scores mean your risk isn&apos;t tied to a single bet.
+                  </p>
 
                   {loadingDiv ? (
                     <p
@@ -1020,6 +997,54 @@ const AnalyticsPage = () => {
                 </p>
               ) : benchmark.timeSeries && benchmark.timeSeries.length > 0 ? (
                 <div>
+                  {(() => {
+                    const firstPt = benchmark.timeSeries[0];
+                    const lastPt =
+                      benchmark.timeSeries[benchmark.timeSeries.length - 1];
+                    const portStart = Number(firstPt?.portfolio);
+                    const portEnd = Number(lastPt?.portfolio);
+                    const niftyStart = Number(firstPt?.nifty);
+                    const niftyEnd = Number(lastPt?.nifty);
+                    const portRet =
+                      Number.isFinite(portStart) &&
+                      portStart > 0 &&
+                      Number.isFinite(portEnd)
+                        ? ((portEnd - portStart) / portStart) * 100
+                        : null;
+                    const niftyRet =
+                      Number.isFinite(niftyStart) &&
+                      niftyStart > 0 &&
+                      Number.isFinite(niftyEnd)
+                        ? ((niftyEnd - niftyStart) / niftyStart) * 100
+                        : null;
+
+                    if (portRet === null || niftyRet === null) return null;
+                    const outperformed = portRet >= niftyRet;
+                    const fmt = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+
+                    return (
+                      <div
+                        style={{
+                          marginBottom: "1rem",
+                          padding: "0.75rem 1rem",
+                          borderRadius: "0.75rem",
+                          border: outperformed
+                            ? "1px solid rgba(34,197,94,0.35)"
+                            : "1px solid rgba(249,115,22,0.35)",
+                          background: outperformed
+                            ? "rgba(34,197,94,0.1)"
+                            : "rgba(249,115,22,0.1)",
+                          color: outperformed ? "#86efac" : "#fdba74",
+                          fontSize: "0.88rem",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {outperformed
+                          ? `🏆 Your portfolio outperformed Nifty 50 (${fmt(portRet)} vs ${fmt(niftyRet)}).`
+                          : `📊 Nifty 50 performed better over this period (${fmt(niftyRet)} vs your portfolio's ${fmt(portRet)}).`}
+                      </div>
+                    );
+                  })()}
                   <ResponsiveContainer width="100%" height={260}>
                     <LineChart data={benchmark.timeSeries}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -1145,8 +1170,8 @@ const AnalyticsPage = () => {
                   )}
                 </div>
 
-                {/* Initial analyse button */}
-                {!stressAnalysed && !loadingStress && (
+                {/* Retry button only if initial auto-load failed */}
+                {!stressAnalysed && !loadingStress && !stressData && (
                   <button
                     type="button"
                     onClick={onAnalyseStress}
@@ -1166,7 +1191,7 @@ const AnalyticsPage = () => {
                       marginTop: "0.75rem",
                     }}
                   >
-                    Analyse Scenarios
+                    Retry Stress Test
                   </button>
                 )}
 
@@ -1958,386 +1983,70 @@ const AnalyticsPage = () => {
             </>
           )}
 
-          {/* ========== 7. REBALANCING ADVISOR ========== */}
-          {activeTab === "Risk" && (
-            <div
-              style={{
-                borderRadius: "1rem",
-                border: "1px solid rgba(255,255,255,0.08)",
-                backgroundColor: "rgba(15,23,42,0.6)",
-                backdropFilter: "blur(8px)",
-                padding: "1.25rem",
-              }}
-            >
-              <h2
-                style={{
-                  margin: "0 0 0.25rem",
-                  fontSize: "1.1rem",
-                  fontWeight: 700,
-                  color: "#f8fafc",
-                }}
-              >
-                Rebalancing Advisor
-              </h2>
-              <p
-                style={{
-                  margin: "0 0 1rem",
-                  color: "#94a3b8",
-                  fontSize: "0.85rem",
-                }}
-              >
-                AI-powered advice grounded in your actual portfolio data
-              </p>
-
-              <button
-                type="button"
-                onClick={onGetAdvice}
-                disabled={adviceLoading}
-                style={{
-                  width: "100%",
-                  border: "none",
-                  borderRadius: "0.85rem",
-                  backgroundColor: adviceLoading ? "#ea580c" : "#f97316",
-                  color: "#ffffff",
-                  padding: "0.85rem 1rem",
-                  fontWeight: 900,
-                  letterSpacing: "0.12em",
-                  textTransform: "uppercase",
-                  cursor: adviceLoading ? "not-allowed" : "pointer",
-                  opacity: adviceLoading ? 0.85 : 1,
-                  fontFamily: "'DM Sans', sans-serif",
-                  fontSize: "0.9rem",
-                }}
-              >
-                {adviceLoading ? "Analysing..." : "Get Rebalancing Advice"}
-              </button>
-
-              <p
-                style={{
-                  margin: "0.5rem 0 0",
-                  color: "#6b7280",
-                  fontSize: "0.75rem",
-                }}
-              >
-                This is AI-generated analysis, not financial advice
-              </p>
-
-              {adviceError && (
-                <p
-                  style={{
-                    margin: "0.75rem 0 0",
-                    color: "#fca5a5",
-                    fontSize: "0.875rem",
-                  }}
-                >
-                  {adviceError}
-                </p>
-              )}
-
-              {!adviceLoading && adviceText && (
-                <div
-                  style={{
-                    marginTop: "1rem",
-                    borderRadius: "0.85rem",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    backgroundColor: "rgba(2,6,23,0.55)",
-                    padding: "1rem",
-                    display: "grid",
-                    gap: "0.85rem",
-                  }}
-                >
-                  <div style={{ display: "grid", gap: "0.3rem" }}>
-                    <h3
-                      style={{
-                        margin: 0,
-                        fontSize: "1rem",
-                        fontWeight: 700,
-                        color: "#22c55e",
-                      }}
-                    >
-                      What You Did Well
-                    </h3>
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#ffffff",
-                        fontSize: "0.95rem",
-                        lineHeight: 1.7,
-                        whiteSpace: "pre-wrap",
-                        fontFamily: "'DM Sans', sans-serif",
-                      }}
-                    >
-                      {parsedAdvice.well || "No details provided."}
-                    </p>
-                  </div>
-                  <div style={{ display: "grid", gap: "0.3rem" }}>
-                    <h3
-                      style={{
-                        margin: 0,
-                        fontSize: "1rem",
-                        fontWeight: 700,
-                        color: "#ef4444",
-                      }}
-                    >
-                      Key Risks
-                    </h3>
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#ffffff",
-                        fontSize: "0.95rem",
-                        lineHeight: 1.7,
-                        whiteSpace: "pre-wrap",
-                        fontFamily: "'DM Sans', sans-serif",
-                      }}
-                    >
-                      {parsedAdvice.risks || "No details provided."}
-                    </p>
-                  </div>
-                  {parsedAdvice.steps && (
-                    <div style={{ display: "grid", gap: "0.3rem" }}>
-                      <h3
-                        style={{
-                          margin: 0,
-                          fontSize: "1rem",
-                          fontWeight: 700,
-                          color: "#f97316",
-                        }}
-                      >
-                        Portfolio Considerations
-                      </h3>
-                      <p
-                        style={{
-                          margin: 0,
-                          color: "#ffffff",
-                          fontSize: "0.95rem",
-                          lineHeight: 1.7,
-                          whiteSpace: "pre-wrap",
-                          fontFamily: "'DM Sans', sans-serif",
-                        }}
-                      >
-                        {parsedAdvice.steps}
-                      </p>
-                    </div>
-                  )}
-                  {parsedAdvice.outlook && (
-                    <div style={{ display: "grid", gap: "0.3rem" }}>
-                      <h3
-                        style={{
-                          margin: 0,
-                          fontSize: "1rem",
-                          fontWeight: 700,
-                          color: "#60a5fa",
-                        }}
-                      >
-                        Outlook
-                      </h3>
-                      <p
-                        style={{
-                          margin: 0,
-                          color: "#ffffff",
-                          fontSize: "0.95rem",
-                          lineHeight: 1.7,
-                          whiteSpace: "pre-wrap",
-                          fontFamily: "'DM Sans', sans-serif",
-                        }}
-                      >
-                        {parsedAdvice.outlook}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {activeTab === "Correlation" && (
             <>
-              {/* Heatmap Card */}
-              <div
-                style={{
-                  ...cardStyle,
-                  width: "100%",
-                  scrollMarginTop: "3.5rem",
-                }}
-              >
-                <h2 style={sectionTitleStyle}>Correlation Heatmap</h2>
-                <p
-                  style={{
-                    margin: "0 0 1rem",
-                    color: "#94a3b8",
-                    fontSize: "0.85rem",
-                  }}
-                >
-                  Pairwise stock correlation matrix for current holdings.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={fetchCorrelation}
-                  style={{
-                    background: "#1e293b",
-                    color: "#94a3b8",
-                    borderRadius: "20px",
-                    padding: "6px 18px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    cursor: "pointer",
-                    marginBottom: "1rem",
-                    fontFamily: "inherit",
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "#f97316";
-                    e.currentTarget.style.color = "white";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "#1e293b";
-                    e.currentTarget.style.color = "#94a3b8";
-                  }}
-                >
-                  ↻ Refresh
-                </button>
-
-                {corrLoading ? (
-                  <div
-                    style={{
-                      minHeight: "200px",
-                      display: "grid",
-                      placeItems: "center",
-                    }}
-                  >
-                    <div
-                      className="analytics-spin"
-                      style={{
-                        width: "1.5rem",
-                        height: "1.5rem",
-                        borderRadius: "999px",
-                        border: "3px solid #475569",
-                        borderTopColor: "#f97316",
-                      }}
-                    />
-                  </div>
-                ) : corrError ? (
-                  <p style={{ margin: 0, color: "#fca5a5" }}>{corrError}</p>
-                ) : corrMatrixData.tickers.length === 0 ? (
-                  <p style={{ margin: 0, color: "#94a3b8" }}>
-                    No correlation data available.
-                  </p>
-                ) : (
-                  <div
-                    style={{
-                      overflowX: "auto",
-                      WebkitOverflowScrolling: "touch",
-                      paddingBottom: "0.25rem",
-                      display: "flex",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <table
-                      style={{
-                        borderCollapse: "separate",
-                        borderSpacing: "6px",
-                        width: "max-content",
-                        minWidth: "400px",
-                      }}
-                    >
-                      <thead>
-                        <tr>
-                          <th
-                            style={{
-                              minWidth: "80px",
-                              padding: "0.45rem",
-                              color: "#cbd5e1",
-                              textAlign: "left",
-                              fontWeight: 600,
-                            }}
-                          >
-                            Ticker
-                          </th>
-                          {corrMatrixData.tickers.map((ticker) => (
-                            <th
-                              key={`h-${ticker}`}
-                              style={{
-                                minWidth: "56px",
-                                width: "56px",
-                                padding: "0.25rem",
-                                color: "#cbd5e1",
-                                textAlign: "center",
-                                fontWeight: 600,
-                                fontSize: "0.75rem",
-                              }}
-                            >
-                              {ticker}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {corrMatrixData.tickers.map((rowTicker, rowIndex) => (
-                          <tr key={`row-${rowTicker}`}>
-                            <th
-                              style={{
-                                minWidth: "80px",
-                                padding: "0.45rem",
-                                color: "#cbd5e1",
-                                textAlign: "left",
-                                fontWeight: 600,
-                                fontSize: "0.75rem",
-                              }}
-                            >
-                              {rowTicker}
-                            </th>
-                            {corrMatrixData.tickers.map(
-                              (colTicker, colIndex) => {
-                                const isDiag = rowIndex === colIndex;
-                                const val = isDiag
-                                  ? 1
-                                  : toNumber(
-                                      corrMatrixData.matrix?.[rowIndex]?.[
-                                        colIndex
-                                      ],
-                                    );
-                                const visual = getCellVisual(val, isDiag);
-                                return (
-                                  <td
-                                    key={`cell-${rowTicker}-${colTicker}`}
-                                    style={{
-                                      minWidth: "56px",
-                                      width: "56px",
-                                      height: "56px",
-                                      padding: "0.25rem",
-                                      textAlign: "center",
-                                      verticalAlign: "middle",
-                                      borderRadius: "0.5rem",
-                                      backgroundColor: visual.background,
-                                      color: visual.color,
-                                      fontSize: "0.85rem",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    {val.toFixed(2)}
-                                  </td>
-                                );
-                              },
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
               {/* Top Correlated Pairs Card */}
               <div style={cardStyle}>
-                <h2 style={sectionTitleStyle}>Top Correlated Pairs</h2>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "0.75rem",
+                    marginBottom: "0.75rem",
+                  }}
+                >
+                  <div>
+                    <h2 style={{ ...sectionTitleStyle, margin: "0 0 0.25rem" }}>
+                      Top Correlated Pairs
+                    </h2>
+                    <p
+                      style={{
+                        margin: 0,
+                        color: "#94a3b8",
+                        fontSize: "0.84rem",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      Stocks that move together (positive) or in opposite directions (negative). Click Explain to see why they are correlated.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchCorrelation}
+                    style={{
+                      background: "#1e293b",
+                      color: "#94a3b8",
+                      borderRadius: "20px",
+                      padding: "5px 14px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      border: "1px solid rgba(255,255,255,0.08)",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      fontFamily: "inherit",
+                      flexShrink: 0,
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "#f97316";
+                      e.currentTarget.style.color = "white";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = "#1e293b";
+                      e.currentTarget.style.color = "#94a3b8";
+                    }}
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
                 {corrLoading ? (
                   <p
                     style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}
                   >
                     Calculating...
                   </p>
+                ) : corrError ? (
+                  <p style={{ margin: 0, color: "#fca5a5" }}>{corrError}</p>
                 ) : corrTopPairs.length === 0 ? (
                   <p style={{ margin: 0, color: "#94a3b8" }}>
                     Not enough data to compute pairs.

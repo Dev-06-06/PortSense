@@ -23,15 +23,16 @@ const LoginPage = () => {
     initGoogleButton("google-login-btn");
   }, [initGoogleButton]);
 
+  // Submit email and password to set the HttpOnly session cookie and navigate to the dashboard.
   const onSubmit = async (event) => {
     event.preventDefault();
     setError("");
     setLoading(true);
     try {
       const response = await api.post("/api/auth/login", { email, password });
-      const token = response.data?.token || response.data?.access_token;
-      if (!token) throw new Error("No token returned");
-      login(token, response.data?.user);
+      const authenticatedUser = response.data?.user;
+      if (!authenticatedUser) throw new Error("Authentication failed");
+      await login(authenticatedUser);
       navigate("/dashboard");
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.response?.data?.message;

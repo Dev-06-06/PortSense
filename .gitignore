@@ -3,15 +3,42 @@ CLAUDE.md
 repomix-output.xml
 
 # Python package and generated files
-__init__.py
 __pycache__/
 *.py[cod]
 .pytest_cache/
-
-# Tests
-tests/
 
 # Temporary files
 *.tmp
 *.temp
 *.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Virtual environments & dependencies
+venv/
+.venv/
+node_modules/
+dist/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Coverage & linter caches
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local specs, contracts, agent notes, and test suites
+AGENTS.md.txt
+specs.md
+BACKEND_API_CONTRACT.md
+backend/tests/
+frontend/tests/

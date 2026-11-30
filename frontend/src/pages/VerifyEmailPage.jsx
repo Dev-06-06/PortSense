@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import api from "../axios/api";
 import { useAuth } from "../hooks/useAuth";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-
+// Verify the registration OTP via same-origin cookie auth and hydrate AuthContext.
 export default function VerifyEmailPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -53,6 +53,7 @@ export default function VerifyEmailPage() {
     }
   };
 
+  // Submit the 6-digit OTP to verify email and receive the HttpOnly session cookie.
   const handleVerify = async () => {
     const otpString = otp.join("");
     if (otpString.length !== 6) {
@@ -62,41 +63,43 @@ export default function VerifyEmailPage() {
     setError("");
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE}/api/auth/verify-email`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp: otpString }),
+      const response = await api.post("/api/auth/verify-email", {
+        email,
+        otp: otpString,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || data.message);
-      login(data.token, data.user);
+      await login(response.data?.user);
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(err.message);
+      setError(
+        err?.response?.data?.detail ||
+          err?.response?.data?.message ||
+          err.message ||
+          "Verification failed",
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Request a fresh verification OTP for the pending registration email.
   const handleResend = async () => {
     if (countdown > 0) return;
     setResending(true);
     setError("");
     setSuccess("");
     try {
-      const res = await fetch(`${API_BASE}/api/auth/resend-otp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || data.message);
+      await api.post("/api/auth/resend-otp", { email });
       setSuccess("New OTP sent to your email");
       setCountdown(60);
       setOtp(["", "", "", "", "", ""]);
       inputRefs.current[0]?.focus();
     } catch (err) {
-      setError(err.message);
+      setError(
+        err?.response?.data?.detail ||
+          err?.response?.data?.message ||
+          err.message ||
+          "Failed to resend OTP",
+      );
     } finally {
       setResending(false);
     }

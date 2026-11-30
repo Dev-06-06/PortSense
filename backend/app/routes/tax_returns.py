@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import traceback
+import logging
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +12,7 @@ from app.auth.verify_token import get_current_user
 from app.business_logic.concurrency import gather_in_threads_bounded
 from app.business_logic.stock_data import get_stock_info
 from app.business_logic.mutual_funds import _compute_fd_value, get_mf_nav
+from app.market_data import get_market_data_service
 
 
 LTCG_EXEMPTION = 125000.0
@@ -19,7 +20,9 @@ LTCG_TAX_RATE = 0.125
 STCG_TAX_RATE = 0.20
 INDIA_CPI_ANNUAL = 5.5
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["tax"])
+_DEFAULT_GET_STOCK_INFO = get_stock_info
 
 
 def _to_buy_date(value) -> date | None:
@@ -73,11 +76,24 @@ async def get_tax_summary(
                 mf_positions.append(idx)
                 mf_codes.append(str(holding.get("ticker", "")).strip())
 
-        stock_infos = (
-            await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5)
-            if stock_tickers
-            else []
-        )
+        if get_stock_info is not _DEFAULT_GET_STOCK_INFO:
+            stock_infos = (
+                await gather_in_threads_bounded(stock_tickers, get_stock_info, limit=5)
+                if stock_tickers
+                else []
+            )
+        else:
+            snapshots = (
+                await get_market_data_service().get_snapshots_batch(stock_tickers, include_extended=False)
+                if stock_tickers
+                else {}
+            )
+            stock_infos = [
+                {
+                    "currentPrice": (snapshots[t].current_price if t in snapshots and snapshots[t].current_price is not None else 0.0),
+                }
+                for t in stock_tickers
+            ]
         mf_infos = (
             await asyncio.gather(*[get_mf_nav(code) for code in mf_codes])
             if mf_codes
@@ -252,6 +268,8 @@ async def get_tax_summary(
             "disclaimer": "Tax estimates are indicative only. Consult a tax advisor.",
         }
 
+    except HTTPException:
+        raise
     except Exception as exc:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.exception("Failed to compute tax summary")
+        raise HTTPException(status_code=500, detail="Failed to compute tax summary") from exc

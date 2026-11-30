@@ -20,6 +20,7 @@ class QueryIntent(StrEnum):
     PORTFOLIO_ANALYSIS = "portfolio_analysis"
     STOCK_RESEARCH = "stock_research"
     MARKET_NEWS = "market_news"
+    REBALANCING_ADVISORY = "rebalancing_advisory"
     GENERAL_QA = "general_qa"
     HYBRID = "hybrid"
 
@@ -30,10 +31,12 @@ class RouterDecision(StrictModel):
     intent: QueryIntent
     rewritten_query: str = Field(min_length=1, max_length=4000)
     retrieval_sources: list[RetrievalSource] = Field(default_factory=list, max_length=2)
-    tools: list[ToolName] = Field(default_factory=list, max_length=6)
+    tools: list[ToolName] = Field(default_factory=list, max_length=8)
     filters: QueryFilters = Field(default_factory=QueryFilters)
     needs_clarification: bool = False
     clarification_question: str | None = Field(default=None, max_length=1000)
+    requires_approval: bool = False
+    proposed_action_type: str | None = Field(default=None, max_length=80)
 
     @field_validator("retrieval_sources")
     @classmethod

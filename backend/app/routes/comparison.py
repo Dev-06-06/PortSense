@@ -1,6 +1,6 @@
 import asyncio
 import bisect
-import re
+import logging
 import threading
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -8,16 +8,20 @@ from datetime import date, datetime, timedelta
 from cachetools import TTLCache
 from fastapi import APIRouter, Depends, HTTPException, Query
 from motor.motor_asyncio import AsyncIOMotorCollection
-import pandas as pd
-import yfinance as yf
 
 from app.database.dependencies import get_holdings_collection
 from app.auth.verify_token import get_current_user
 from app.business_logic.mutual_funds import get_mf_nav, _compute_fd_value
 from app.business_logic.stock_data import get_stock_info
+from app.market_data import (
+    get_market_data_service,
+    is_supported_market_ticker as _is_market_ticker,
+)
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["comparison"])
+_DEFAULT_GET_STOCK_INFO = get_stock_info
 
 _comparison_cache = TTLCache(maxsize=50, ttl=3600)
 _cache_lock = threading.Lock()
@@ -30,18 +34,6 @@ ASSET_COLORS = {
     "fd": "#10b981",
     "indexFund": "#8b5cf6",
 }
-
-
-_NSE_BSE_TICKER_RE = re.compile(r"^[A-Z0-9\-_.]+\.(NS|BO)$")
-
-
-def _is_market_ticker(ticker: str) -> bool:
-    normalized = str(ticker or "").strip().upper()
-    if not normalized:
-        return False
-    if normalized.startswith("^"):
-        return True
-    return bool(_NSE_BSE_TICKER_RE.fullmatch(normalized))
 
 
 def _cache_get(cache_key: str):
@@ -102,40 +94,22 @@ def _price_on_or_before(series: tuple[list[date], list[float]], target: date) ->
 
 
 async def _fetch_price_history(symbol: str, start_date: date, end_date: date) -> dict[date, float]:
+    """Fetch daily historical close prices via MarketDataService for comparison timelines."""
     try:
-        start = start_date.strftime("%Y-%m-%d")
-        end = (end_date + timedelta(days=2)).strftime("%Y-%m-%d")
-
-        def _download():
-            return yf.download(
-                symbol,
-                start=start,
-                end=end,
-                interval="1d",
-                auto_adjust=False,
-                progress=False,
-                threads=False,
-            )
-
-        history = await asyncio.to_thread(_download)
-        if history is None or history.empty:
-            return {}
-
-        close = history.get("Close")
-        if close is None:
-            return {}
-
-        if isinstance(close, pd.DataFrame):
-            close = close.iloc[:, 0]
-
-        close = close.dropna()
+        use_period_cache = (end_date - start_date).days <= 1800
+        resp = await get_market_data_service().get_price_history(
+            symbol,
+            period="5Y",
+            interval="1d",
+            start=None if use_period_cache else (start_date - timedelta(days=10)),
+            end=None if use_period_cache else end_date,
+            strict_nse=False,
+        )
         prices: dict[date, float] = {}
-        for idx, value in close.items():
-            d = idx.date() if hasattr(idx, "date") else idx
-            v = float(value)
-            if v > 0:
-                prices[d] = v
-
+        for bar in resp.bars:
+            parsed = _to_date(bar.date)
+            if parsed is not None and bar.close > 0:
+                prices[parsed] = float(bar.close)
         return prices
     except Exception:
         return {}
@@ -150,6 +124,8 @@ def _build_event_units(
         invest_date = event["date"]
         amount = float(event["amount"])
         price_on_date = _price_on_or_after(series, invest_date)
+        if price_on_date is None or price_on_date <= 0:
+            price_on_date = _price_on_or_before(series, invest_date)
         if price_on_date is None or price_on_date <= 0:
             continue
         units.append((invest_date, amount / price_on_date))
@@ -292,16 +268,26 @@ async def get_alternative_comparison(
         market_holdings = [
             h for h in cleaned_holdings if _is_market_ticker(h["ticker"])
         ]
-        stock_info_tasks = [
-            asyncio.to_thread(get_stock_info, h["ticker"])
-            for h in market_holdings
-        ]
-        stock_infos = await asyncio.gather(*stock_info_tasks, return_exceptions=True)
-        info_by_ticker = {
-            h["ticker"]: info
-            for h, info in zip(market_holdings, stock_infos)
-            if isinstance(info, dict)
-        }
+        if get_stock_info is not _DEFAULT_GET_STOCK_INFO:
+            stock_info_tasks = [
+                asyncio.to_thread(get_stock_info, h["ticker"])
+                for h in market_holdings
+            ]
+            stock_infos = await asyncio.gather(*stock_info_tasks, return_exceptions=True)
+            info_by_ticker = {
+                h["ticker"]: info
+                for h, info in zip(market_holdings, stock_infos)
+                if isinstance(info, dict)
+            }
+        else:
+            snapshots = await get_market_data_service().get_snapshots_batch(
+                [h["ticker"] for h in market_holdings],
+                include_extended=False,
+            )
+            info_by_ticker = {
+                t: {"currentPrice": snap.current_price}
+                for t, snap in snapshots.items()
+            }
 
         portfolio_current = 0.0
         for holding in cleaned_holdings:
@@ -358,6 +344,23 @@ async def get_alternative_comparison(
                 continue
             if isinstance(history, dict) and history:
                 alt_histories[asset_key] = history
+
+        fallback_symbols = {
+            "nifty50": "NIFTYBEES.NS",
+            "gold": "GOLDBEES.NS",
+            "silver": "SILVERBEES.NS",
+        }
+        missing_fallbacks = [
+            (key, sym) for key, sym in fallback_symbols.items() if key not in alt_histories
+        ]
+        if missing_fallbacks:
+            fb_results = await asyncio.gather(
+                *[_fetch_price_history(sym, earliest_date, today) for _, sym in missing_fallbacks],
+                return_exceptions=True,
+            )
+            for (key, _), fb_history in zip(missing_fallbacks, fb_results):
+                if isinstance(fb_history, dict) and fb_history:
+                    alt_histories[key] = fb_history
 
         if "indexFund" not in alt_histories and "nifty50" in alt_histories:
             alt_histories["indexFund"] = {
@@ -506,5 +509,8 @@ async def get_alternative_comparison(
 
         _cache_set(cache_key, response)
         return response
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to compute comparison: {exc}") from exc
+        logger.exception("Failed to compute benchmark alternative comparison")
+        raise HTTPException(status_code=500, detail="Failed to compute comparison") from exc

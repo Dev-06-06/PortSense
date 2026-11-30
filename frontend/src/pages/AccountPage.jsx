@@ -3,10 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import api from "../axios/api";
 
-const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || "")
-  .trim()
-  .toLowerCase();
-
 const shellStyle = {
   minHeight: "100vh",
   backgroundColor: "#0d1117",
@@ -99,9 +95,10 @@ const setCache = (data) => {
   } catch {}
 };
 
+// Render account profile settings, portfolio health score, and RBAC-gated AI Center shortcut.
 const AccountPage = () => {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, isAdmin } = useAuth();
 
   const [userDetails, setUserDetails] = useState(null);
   const [healthData, setHealthData] = useState(null);
@@ -740,7 +737,7 @@ const AccountPage = () => {
           </button>
         </div>
 
-        {userDetails?.email?.trim().toLowerCase() === ADMIN_EMAIL && (
+        {(String(userDetails?.role || "").toUpperCase() === "ADMIN" || isAdmin) && (
           <div style={{ ...cardStyle, padding: "1rem" }}>
             <button
               type="button"

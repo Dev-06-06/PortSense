@@ -319,7 +319,7 @@ cp .env.example .env
 python seed.py
 
 # Run
-uvicorn app.main:app --reload
+uvicorn main:app --reload
 ```
 
 ### Atlas Vector Search Index

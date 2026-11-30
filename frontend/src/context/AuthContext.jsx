@@ -1,147 +1,112 @@
-import { createContext, useEffect, useMemo, useState } from "react";
+/* eslint-disable react/prop-types, react-refresh/only-export-components */
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 
-import api from "../axios/api";
+import api, { setUnauthorizedHandler } from "../axios/api";
+import { setSentryUser } from "../observability/sentry";
 
 export const AuthContext = createContext(null);
 
-const decodeUserFromToken = (token) => {
-  try {
-    const payload = token.split(".")[1];
-    if (!payload) {
-      return null;
-    }
-
-    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized.padEnd(
-      normalized.length + ((4 - (normalized.length % 4)) % 4),
-      "=",
-    );
-    const json = atob(padded);
-
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-};
-
+// Provide cookie-authenticated user state hydrated from /api/auth/me without browser token storage.
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(
-    () => localStorage.getItem("token") || null,
-  );
-  const [username, setUsername] = useState("");
-  const [user, setUser] = useState(() => {
-    const storedToken = localStorage.getItem("token");
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
+  // Fetch the active session user from the backend cookie endpoint.
+  const refreshUser = useCallback(async () => {
     try {
-      const u = localStorage.getItem("user");
-      if (u) {
-        return JSON.parse(u);
-      }
-
-      return storedToken ? decodeUserFromToken(storedToken) : null;
+      const res = await api.get("/api/auth/me", { skipAuthRedirect: true });
+      const fetchedUser = res?.data || null;
+      setUser(fetchedUser);
+      return fetchedUser;
     } catch {
-      return storedToken ? decodeUserFromToken(storedToken) : null;
+      setUser(null);
+      return null;
+    } finally {
+      setAuthLoading(false);
     }
-  });
+  }, []);
 
-  const login = (
-    receivedToken,
-    userData = decodeUserFromToken(receivedToken),
-  ) => {
-    localStorage.setItem("token", receivedToken);
-    sessionStorage.removeItem("portsense_account_cache");
-    localStorage.setItem("user", JSON.stringify(userData));
-    setToken(receivedToken);
-    setUser(userData);
-  };
-
-  const logout = () => {
-    localStorage.removeItem("token");
-    sessionStorage.removeItem("portsense_account_cache");
-    localStorage.removeItem("user");
-    setUsername("");
-    setToken(null);
-    setUser(null);
-  };
-
-  const decodedToken = useMemo(
-    () => user || decodeUserFromToken(token),
-    [user, token],
+  // Store the authenticated user returned by login/OAuth/verify-email in React state.
+  const login = useCallback(
+    async (userData = null) => {
+      try {
+        sessionStorage.removeItem("portsense_account_cache");
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      if (userData && typeof userData === "object") {
+        setUser(userData);
+        setAuthLoading(false);
+        return userData;
+      }
+      return refreshUser();
+    },
+    [refreshUser],
   );
 
-  const tokenExpiryMs = useMemo(() => {
-    const exp = Number(decodedToken?.exp);
-    if (!Number.isFinite(exp)) {
-      return null;
+  // Revoke the backend HttpOnly session cookie and clear local in-memory auth state.
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/api/auth/logout");
+    } catch {
+      // Clear client state even if the cookie was already expired or revoked.
+    } finally {
+      try {
+        sessionStorage.removeItem("portsense_account_cache");
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      setUser(null);
+      setAuthLoading(false);
     }
-
-    return exp * 1000;
-  }, [decodedToken]);
-
-  const isTokenExpired = useMemo(() => {
-    if (!token) {
-      return true;
-    }
-
-    if (tokenExpiryMs === null) {
-      return false;
-    }
-
-    return Date.now() >= tokenExpiryMs;
-  }, [token, tokenExpiryMs]);
-
-  const isDemo = useMemo(() => Boolean(decodedToken?.is_demo), [decodedToken]);
+  }, []);
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("token");
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setAuthLoading(false);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
-    if (!storedToken || isTokenExpired) {
-      setUsername("");
-      return;
-    }
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
 
-    let cancelled = false;
+  useEffect(() => {
+    setSentryUser(user);
+  }, [user]);
 
-    const fetchUsername = async () => {
-      try {
-        const res = await api.get("/api/auth/me");
-        if (!cancelled) {
-          setUsername(res.data?.username || "");
-        }
-      } catch {
-        if (!cancelled) {
-          setUsername("");
-        }
-      }
-    };
-
-    fetchUsername();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token, isTokenExpired]);
+  const username = useMemo(() => user?.username || "", [user]);
+  const isAuthenticated = useMemo(() => Boolean(user?.id), [user]);
+  const isDemo = useMemo(() => Boolean(user?.is_demo), [user]);
+  const isAdmin = useMemo(
+    () => String(user?.role || "").toUpperCase() === "ADMIN",
+    [user],
+  );
 
   const value = useMemo(
     () => ({
       user,
       username,
-      token,
+      isAuthenticated,
+      authLoading,
+      isAdmin,
+      isDemo,
       login,
       logout,
-      decodedToken,
-      tokenExpiryMs,
-      isTokenExpired,
-      isDemo,
+      refreshUser,
     }),
     [
       user,
       username,
-      token,
-      decodedToken,
-      tokenExpiryMs,
-      isTokenExpired,
+      isAuthenticated,
+      authLoading,
+      isAdmin,
       isDemo,
+      login,
+      logout,
+      refreshUser,
     ],
   );
 

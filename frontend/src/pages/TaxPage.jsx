@@ -109,7 +109,7 @@ const TaxPage = () => {
   const [activeFilter, setActiveFilter] = useState("All");
 
   useEffect(() => {
-    document.title = "Tax & Real Returns | PortSense";
+    document.title = "Tax & Inflation-Adjusted Returns | PortSense";
   }, []);
 
   useEffect(() => {
@@ -328,7 +328,7 @@ const TaxPage = () => {
                 letterSpacing: "0.02em",
               }}
             >
-              Tax & Real Returns
+              Tax &amp; Inflation-Adjusted Returns
             </h1>
             <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}>
               Estimated tax liability and inflation-adjusted returns
@@ -569,6 +569,41 @@ const TaxPage = () => {
             <section
               style={{
                 ...cardStyle,
+                padding: "0.9rem 1rem",
+                display: "grid",
+                gap: "0.45rem",
+              }}
+            >
+              <p
+                style={{
+                  margin: 0,
+                  color: "#f8fafc",
+                  fontSize: "0.86rem",
+                  fontWeight: 700,
+                }}
+              >
+                Why you pay (or don&apos;t pay) tax
+              </p>
+              <p
+                style={{
+                  margin: 0,
+                  color: "#94a3b8",
+                  fontSize: "0.8rem",
+                  lineHeight: 1.55,
+                }}
+              >
+                <strong style={{ color: "#22c55e" }}>Long-Term (&gt;1 yr):</strong>{" "}
+                First ₹1.25L of total LTCG gains in a year is tax-free; gains above ₹1.25L are taxed at 12.5%.{" "}
+                <strong style={{ color: "#f59e0b" }}>Short-Term (&lt;1 yr):</strong>{" "}
+                Taxed at 20% only on profitable holdings — holdings at a loss or zero gain owe ₹0 tax.{" "}
+                <strong style={{ color: "#38bdf8" }}>FD Interest:</strong>{" "}
+                Taxed at your income slab rate.
+              </p>
+            </section>
+
+            <section
+              style={{
+                ...cardStyle,
                 padding: "0.95rem",
                 display: "grid",
                 gap: "0.8rem",
@@ -631,7 +666,7 @@ const TaxPage = () => {
                       <th>Held</th>
                       <th>Type</th>
                       <th>Nominal Return</th>
-                      <th>Real Return</th>
+                      <th>Inflation-Adjusted Return</th>
                       <th>Est. Tax</th>
                       <th>Days to LTCG</th>
                     </tr>
@@ -782,7 +817,7 @@ const TaxPage = () => {
                             >
                               {formatPercent(nominalReturn)}
                             </td>
-                            <td data-label="Real">
+                            <td data-label="Inflation-Adj">
                               <span style={{ color: "#94a3b8" }}>
                                 Nominal:{" "}
                                 <span
@@ -800,7 +835,7 @@ const TaxPage = () => {
                                   fontWeight: 700,
                                 }}
                               >
-                                Real: {formatPercent(realReturn)}
+                                Inflation-Adj: {formatPercent(realReturn)}
                               </span>
                             </td>
                             <td
@@ -808,15 +843,18 @@ const TaxPage = () => {
                               style={{ color: "#fb7185", fontWeight: 700 }}
                             >
                               {showLTCGExemptionLabel ? (
-                                <span
-                                  style={{
-                                    color: "#94a3b8",
-                                    fontSize: "0.75rem",
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  Covered under ₹1.25L exemption
-                                </span>
+                                <div>
+                                  <div style={{ color: "#22c55e" }}>₹0.00</div>
+                                  <div
+                                    style={{
+                                      color: "#94a3b8",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    Within ₹1.25L LTCG exemption
+                                  </div>
+                                </div>
                               ) : item?.taxNote ? (
                                 <span
                                   style={{
@@ -826,8 +864,38 @@ const TaxPage = () => {
                                 >
                                   {item.taxNote}
                                 </span>
+                              ) : estimatedTax === 0 ? (
+                                <div>
+                                  <div style={{ color: "#94a3b8" }}>
+                                    {formatCurrency(0)}
+                                  </div>
+                                  <div
+                                    style={{
+                                      color: "#64748b",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {nominalReturn <= 0
+                                      ? "No tax — capital loss / no gain"
+                                      : "No taxable gain"}
+                                  </div>
+                                </div>
                               ) : (
-                                formatCurrency(estimatedTax)
+                                <div>
+                                  <div>{formatCurrency(estimatedTax)}</div>
+                                  <div
+                                    style={{
+                                      color: "#94a3b8",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 500,
+                                    }}
+                                  >
+                                    {item?.isLTCG
+                                      ? "12.5% LTCG above ₹1.25L"
+                                      : "20% STCG on short-term gain"}
+                                  </div>
+                                </div>
                               )}
                             </td>
                             <td data-label="To LTCG">{ltcgLabel}</td>

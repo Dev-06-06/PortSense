@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../axios/api";
-import StockIntelDrawer from "../components/StockIntelDrawer";
 import TopNav from "../components/TopNav";
 import DemoBanner from "../components/DemoBanner";
 import { useAuth } from "../hooks/useAuth";
@@ -10,17 +9,19 @@ import { useAuth } from "../hooks/useAuth";
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
+  background:
+    "radial-gradient(circle at top right, rgba(249, 115, 22, 0.08), transparent 34%), radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.06), transparent 32%), #0d1117",
   color: "#f8fafc",
   fontFamily: "'DM Sans', sans-serif",
-  padding: "2rem 1rem 2rem 1rem",
+  padding: "1.5rem 1rem 5rem",
 };
 
 const containerStyle = {
   width: "100%",
+  maxWidth: "1360px",
   margin: "0 auto",
   display: "grid",
-  gap: "1rem",
+  gap: "1.25rem",
 };
 
 const cardStyle = {
@@ -151,6 +152,7 @@ export default function DashboardPage() {
 
   // Add stock form
   const [showAddForm, setShowAddForm] = useState(false);
+  const [stockSearch, setStockSearch] = useState("");
   const [tickerQuery, setTickerQuery] = useState("");
   const [showTickerDrop, setShowTickerDrop] = useState(false);
   const [formData, setFormData] = useState({
@@ -174,8 +176,6 @@ export default function DashboardPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   // Drawers
-  const [selectedTicker, setSelectedTicker] = useState("");
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [mfDrawerOpen, setMfDrawerOpen] = useState(false);
   const [mfDrawerData, setMfDrawerData] = useState(null);
   const [mfDrawerLoading, setMfDrawerLoading] = useState(false);
@@ -224,6 +224,7 @@ export default function DashboardPage() {
   const [watchMfSelected, setWatchMfSelected] = useState(null);
   const [watchMfAdding, setWatchMfAdding] = useState(false);
   const [watchMfError, setWatchMfError] = useState("");
+  const [showWatchMfModal, setShowWatchMfModal] = useState(false);
   const [mfNameCache, setMfNameCache] = useState({});
 
   // News
@@ -392,10 +393,16 @@ export default function DashboardPage() {
     setLivePriceFetching(true);
     try {
       const res = await api.get(`/api/market/price/${ticker}.NS`);
-      setLivePrice(res.data?.price ?? null);
+      const fetchedPrice = res.data?.currentPrice ?? res.data?.price ?? null;
+      const numericPrice = Number(fetchedPrice);
+      const validPrice =
+        fetchedPrice !== null && Number.isFinite(numericPrice) && numericPrice > 0
+          ? Number(numericPrice.toFixed(2))
+          : null;
+      setLivePrice(validPrice);
       setFormData((prev) => ({
         ...prev,
-        buyPrice: String(res.data?.price ?? ""),
+        buyPrice: validPrice !== null ? validPrice.toFixed(2) : prev.buyPrice,
       }));
     } catch {
       setLivePrice(null);
@@ -448,6 +455,7 @@ export default function DashboardPage() {
       setWatchMfSelected(null);
       setWatchMfQuery("");
       setWatchMfResults([]);
+      setShowWatchMfModal(false);
       await fetchWatchlist();
     } catch (err) {
       setWatchMfError(err?.response?.data?.detail || "Failed to add fund");
@@ -588,13 +596,8 @@ export default function DashboardPage() {
       api.get("/api/analytics/risk-decomposition").catch(() => {});
     }, 3000);
 
-    const sentimentTimer = setTimeout(() => {
-      api.get("/api/sentiment/").catch(() => {});
-    }, 6000);
-
     return () => {
       clearTimeout(analyticsTimer);
-      clearTimeout(sentimentTimer);
     };
   }, [loading]);
 
@@ -794,9 +797,7 @@ export default function DashboardPage() {
           {watchlistSubTab === "Mutual Funds" && (
             <button
               type="button"
-              onClick={() => {
-                document.querySelector('input[placeholder*="Mirae"]')?.focus();
-              }}
+              onClick={() => setShowWatchMfModal(true)}
               style={{
                 background: "#1e293b",
                 color: "#a78bfa",
@@ -967,25 +968,49 @@ export default function DashboardPage() {
       <div style={containerStyle}>
         {/* ── SUMMARY CARD ── */}
         <div style={{ width: "100%", overflow: "hidden" }}>
-          <div style={{ ...cardStyle, padding: "1rem" }}>
+          <div style={{ ...cardStyle, padding: "1.25rem" }}>
             <div
               style={{
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
+                flexWrap: "wrap",
                 gap: "1rem",
-                marginBottom: "1rem",
+                marginBottom: "1.15rem",
+                paddingBottom: "0.9rem",
+                borderBottom: "1px solid rgba(255,255,255,0.07)",
               }}
             >
-              <div
-                style={{
-                  fontSize: 18,
-                  fontWeight: 700,
-                  color: "#f8fafc",
-                  fontFamily: "Barlow Condensed",
-                }}
-              >
-                {displayName}'s Portfolio
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                <div
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 700,
+                    color: "#f8fafc",
+                    fontFamily: "Barlow Condensed",
+                    letterSpacing: "0.02em",
+                  }}
+                >
+                  {displayName}&apos;s Portfolio
+                </div>
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: "#94a3b8",
+                    backgroundColor: "rgba(30,41,59,0.8)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: "999px",
+                    padding: "3px 10px",
+                    fontWeight: 500,
+                  }}
+                >
+                  {stockHoldings.length} Stocks · {mfHoldings.length} MF · {fdHoldings.length} FD
+                </span>
+                {silentRefreshing && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: "#94a3b8" }}>
+                    <span className="loader-spin" /> Syncing prices
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -998,7 +1023,7 @@ export default function DashboardPage() {
                   border: "1px solid rgba(239,68,68,0.3)",
                   color: "#f87171",
                   borderRadius: "20px",
-                  padding: "5px 14px",
+                  padding: "6px 14px",
                   fontSize: 13,
                   fontWeight: 600,
                   cursor: "pointer",
@@ -1007,11 +1032,18 @@ export default function DashboardPage() {
                 Sign Out
               </button>
             </div>
-            <div className="summary-grid">
+            <div className="summary-grid" style={{ gap: "0.85rem" }}>
               {/* Total Invested */}
-              <div style={{ padding: "0.5rem 0.25rem" }}>
+              <div
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderRadius: "0.85rem",
+                  backgroundColor: "rgba(15, 23, 42, 0.75)",
+                  border: "1px solid rgba(255,255,255,0.07)",
+                }}
+              >
                 <div
-                  style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}
+                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
                 >
                   Total Invested
                 </div>
@@ -1040,9 +1072,16 @@ export default function DashboardPage() {
                 </div>
               </div>
               {/* Current Value */}
-              <div style={{ padding: "0.5rem 0.25rem" }}>
+              <div
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderRadius: "0.85rem",
+                  backgroundColor: "rgba(15, 23, 42, 0.75)",
+                  border: "1px solid rgba(249,115,22,0.18)",
+                }}
+              >
                 <div
-                  style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}
+                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
                 >
                   Current Value
                 </div>
@@ -1071,9 +1110,16 @@ export default function DashboardPage() {
                 </div>
               </div>
               {/* Total P&L */}
-              <div style={{ padding: "0.5rem 0.25rem" }}>
+              <div
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderRadius: "0.85rem",
+                  backgroundColor: "rgba(15, 23, 42, 0.75)",
+                  border: "1px solid rgba(255,255,255,0.07)",
+                }}
+              >
                 <div
-                  style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}
+                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
                 >
                   Total P&amp;L
                 </div>
@@ -1083,6 +1129,10 @@ export default function DashboardPage() {
                     fontSize: 18,
                     fontWeight: 700,
                     color: loading ? "#94a3b8" : pnlColor(summary.totalPnl),
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flexWrap: "wrap",
                   }}
                 >
                   {loading ? (
@@ -1098,32 +1148,48 @@ export default function DashboardPage() {
                     />
                   ) : (
                     <>
-                      {formatCurrency(summary.totalPnl)}{" "}
-                      <span style={{ fontSize: 12 }}>
-                        ({(summary.totalPnlPercent ?? 0).toFixed(2)}%)
+                      <span>{formatCurrency(summary.totalPnl)}</span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          backgroundColor:
+                            (summary.totalPnl ?? 0) >= 0
+                              ? "rgba(34,197,94,0.14)"
+                              : "rgba(239,68,68,0.14)",
+                        }}
+                      >
+                        {(summary.totalPnlPercent ?? 0) >= 0 ? "+" : ""}
+                        {(summary.totalPnlPercent ?? 0).toFixed(2)}%
                       </span>
                     </>
                   )}
                 </div>
               </div>
               {/* Today's P&L */}
-              <div style={{ padding: "0.5rem 0.25rem" }}>
+              <div
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderRadius: "0.85rem",
+                  backgroundColor: "rgba(15, 23, 42, 0.75)",
+                  border: "1px solid rgba(255,255,255,0.07)",
+                }}
+              >
                 <div
                   style={{
                     fontSize: 11,
-                    color: "#64748b",
-                    marginBottom: 4,
+                    color: "#94a3b8",
+                    marginBottom: 6,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    fontWeight: 600,
                     display: "flex",
                     alignItems: "center",
                     gap: 6,
                   }}
                 >
                   Today&apos;s P&amp;L
-                  {silentRefreshing && (
-                    <span style={{ fontSize: 10, color: "#64748b" }}>
-                      updating…
-                    </span>
-                  )}
                 </div>
                 <div
                   style={{
@@ -1158,6 +1224,41 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+            {!loading && summary.totalCurrentValue > 0 && (() => {
+              const stocksVal = stockHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+              const mfVal = mfHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+              const fdVal = fdHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+              const totalVal = stocksVal + mfVal + fdVal || summary.totalCurrentValue;
+              const stocksPct = (stocksVal / totalVal) * 100;
+              const mfPct = (mfVal / totalVal) * 100;
+              const fdPct = (fdVal / totalVal) * 100;
+              return (
+                <div style={{ marginTop: "1rem", paddingTop: "0.85rem", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.45rem", fontSize: 11, color: "#94a3b8" }}>
+                    <span style={{ fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Asset Allocation</span>
+                    <div style={{ display: "flex", gap: "0.9rem", flexWrap: "wrap" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#f97316" }} />
+                        Stocks {stocksPct.toFixed(1)}%
+                      </span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#8b5cf6" }} />
+                        Mutual Funds {mfPct.toFixed(1)}%
+                      </span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#10b981" }} />
+                        Fixed Deposits {fdPct.toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", height: 7, borderRadius: "999px", overflow: "hidden", backgroundColor: "rgba(255,255,255,0.06)", gap: "2px" }}>
+                    {stocksPct > 0 && <div style={{ width: `${stocksPct}%`, backgroundColor: "#f97316" }} />}
+                    {mfPct > 0 && <div style={{ width: `${mfPct}%`, backgroundColor: "#8b5cf6" }} />}
+                    {fdPct > 0 && <div style={{ width: `${fdPct}%`, backgroundColor: "#10b981" }} />}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -1246,273 +1347,46 @@ export default function DashboardPage() {
                 {/* ── STOCKS ── */}
                 {holdingsSubTab === "Stocks" && (
                   <>
-                    {/* Add stock form */}
-                    {showAddForm && (
-                      <form
-                        onSubmit={onSubmitHolding}
+                    {stockHoldings.length > 0 && (
+                      <div
                         style={{
-                          backgroundColor: "#0f172a",
-                          border: "1px solid rgba(255,255,255,0.1)",
-                          borderRadius: "0.75rem",
-                          padding: "1rem",
-                          marginBottom: "1rem",
-                          display: "grid",
-                          gridTemplateColumns:
-                            "repeat(auto-fit, minmax(140px, 1fr))",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
                           gap: "0.75rem",
+                          marginBottom: "0.85rem",
                         }}
                       >
-                        {/* Ticker */}
-                        <div style={{ position: "relative" }}>
-                          <label
-                            style={{
-                              fontSize: 11,
-                              color: "#64748b",
-                              display: "block",
-                              marginBottom: 4,
-                            }}
-                          >
-                            Ticker
-                          </label>
-                          <input
-                            style={inputStyle}
-                            placeholder="e.g. RELIANCE"
-                            value={tickerQuery}
-                            onChange={(e) => {
-                              setTickerQuery(e.target.value);
-                              setFormData((p) => ({
-                                ...p,
-                                ticker: e.target.value.toUpperCase(),
-                              }));
-                              setShowTickerDrop(true);
-                              setLivePrice(null);
-                            }}
-                            onFocus={() => setShowTickerDrop(true)}
-                            onBlur={() =>
-                              setTimeout(() => setShowTickerDrop(false), 150)
-                            }
-                            autoComplete="off"
-                          />
-                          {showTickerDrop && tickerSuggestions.length > 0 && (
-                            <div
-                              style={{
-                                position: "absolute",
-                                top: "100%",
-                                left: 0,
-                                right: 0,
-                                zIndex: 50,
-                                backgroundColor: "#1e293b",
-                                border: "1px solid rgba(255,255,255,0.1)",
-                                borderRadius: "0.5rem",
-                                marginTop: 2,
-                                overflow: "hidden",
-                              }}
-                            >
-                              {tickerSuggestions.map((t) => (
-                                <div
-                                  key={t.symbol}
-                                  onMouseDown={() => {
-                                    setTickerQuery(t.symbol);
-                                    setFormData((p) => ({
-                                      ...p,
-                                      ticker: t.symbol,
-                                    }));
-                                    setShowTickerDrop(false);
-                                    fetchLivePrice(t.symbol);
-                                  }}
-                                  style={{
-                                    padding: "0.5rem 0.75rem",
-                                    cursor: "pointer",
-                                    fontSize: 13,
-                                    borderBottom:
-                                      "1px solid rgba(255,255,255,0.05)",
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.backgroundColor =
-                                      "rgba(255,255,255,0.06)";
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.backgroundColor =
-                                      "transparent";
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      color: "#f97316",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    {t.symbol}
-                                  </span>
-                                  <span
-                                    style={{
-                                      color: "#64748b",
-                                      marginLeft: 8,
-                                      fontSize: 11,
-                                    }}
-                                  >
-                                    {t.full}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                        <input
+                          type="text"
+                          value={stockSearch}
+                          onChange={(e) => setStockSearch(e.target.value)}
+                          placeholder="Filter stocks by ticker (e.g. RELIANCE)..."
+                          style={{
+                            ...inputStyle,
+                            maxWidth: "280px",
+                            padding: "0.45rem 0.85rem",
+                            fontSize: "12.5px",
+                          }}
+                        />
+                        <div style={{ fontSize: 12, color: "#64748b" }}>
+                          Showing{" "}
+                          {
+                            stockHoldings.filter((h) =>
+                              !stockSearch.trim()
+                                ? true
+                                : String(h.ticker || "")
+                                    .toLowerCase()
+                                    .includes(stockSearch.trim().toLowerCase()),
+                            ).length
+                          }{" "}
+                          of {stockHoldings.length} stocks
                         </div>
-
-                        {/* Buy Date */}
-                        <div>
-                          <label
-                            style={{
-                              fontSize: 11,
-                              color: "#64748b",
-                              display: "block",
-                              marginBottom: 4,
-                            }}
-                          >
-                            Buy Date
-                          </label>
-                          <input
-                            type="date"
-                            name="buyDate"
-                            style={inputStyle}
-                            value={formData.buyDate}
-                            onChange={onChangeForm}
-                            required
-                          />
-                        </div>
-
-                        {/* Buy Price */}
-                        <div>
-                          <label
-                            style={{
-                              fontSize: 11,
-                              color: "#64748b",
-                              display: "block",
-                              marginBottom: 4,
-                            }}
-                          >
-                            Buy Price
-                            {livePriceFetching && (
-                              <span style={{ marginLeft: 6 }}>
-                                <span className="loader-spin" />
-                              </span>
-                            )}
-                            {livePrice && (
-                              <span
-                                style={{
-                                  marginLeft: 6,
-                                  color: "#22c55e",
-                                  fontSize: 11,
-                                }}
-                              >
-                                live ₹{livePrice}
-                              </span>
-                            )}
-                          </label>
-                          <input
-                            type="number"
-                            name="buyPrice"
-                            style={inputStyle}
-                            placeholder="₹"
-                            value={formData.buyPrice}
-                            onChange={onChangeForm}
-                            required
-                            min="0"
-                            step="0.01"
-                          />
-                        </div>
-
-                        {/* Quantity */}
-                        <div>
-                          <label
-                            style={{
-                              fontSize: 11,
-                              color: "#64748b",
-                              display: "block",
-                              marginBottom: 4,
-                            }}
-                          >
-                            Qty
-                          </label>
-                          <div style={{ display: "flex", gap: 4 }}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFormData((p) => ({
-                                  ...p,
-                                  quantity: String(
-                                    Math.max(0, Number(p.quantity) - 1),
-                                  ),
-                                }))
-                              }
-                              style={{
-                                ...buttonBaseStyle,
-                                padding: "6px 12px",
-                                backgroundColor: "#1e293b",
-                                color: "#94a3b8",
-                                borderRadius: "0.5rem",
-                              }}
-                            >
-                              −
-                            </button>
-                            <input
-                              type="number"
-                              name="quantity"
-                              style={{ ...inputStyle, textAlign: "center" }}
-                              value={formData.quantity}
-                              onChange={onChangeForm}
-                              required
-                              min="1"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFormData((p) => ({
-                                  ...p,
-                                  quantity: String(Number(p.quantity) + 1),
-                                }))
-                              }
-                              style={{
-                                ...buttonBaseStyle,
-                                padding: "6px 12px",
-                                backgroundColor: "#1e293b",
-                                color: "#94a3b8",
-                                borderRadius: "0.5rem",
-                              }}
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Submit */}
-                        <div
-                          style={{ display: "flex", alignItems: "flex-end" }}
-                        >
-                          <button
-                            type="submit"
-                            disabled={submitting}
-                            style={{
-                              ...buttonBaseStyle,
-                              backgroundColor: "#f97316",
-                              color: "#fff",
-                              width: "100%",
-                              justifyContent: "center",
-                              borderRadius: "0.75rem",
-                              padding: "0.55rem",
-                            }}
-                          >
-                            {submitting ? (
-                              <span className="loader-spin" />
-                            ) : (
-                              "Add"
-                            )}
-                          </button>
-                        </div>
-                      </form>
+                      </div>
                     )}
 
-                    {error && (
+                    {error && !showAddForm && (
                       <div
                         style={{
                           color: "#ef4444",
@@ -1572,16 +1446,18 @@ export default function DashboardPage() {
                               </td>
                             </tr>
                           ) : (
-                            stockHoldings.map((h) => (
+                            stockHoldings
+                              .filter((h) =>
+                                !stockSearch.trim()
+                                  ? true
+                                  : String(h.ticker || "")
+                                      .toLowerCase()
+                                      .includes(stockSearch.trim().toLowerCase()),
+                              )
+                              .map((h) => (
                               <tr
                                 key={h.id}
                                 className="holding-row"
-                                style={{ cursor: "pointer" }}
-                                onClick={(e) => {
-                                  if (e.target.closest("button")) return;
-                                  setSelectedTicker(h.ticker);
-                                  setDrawerOpen(true);
-                                }}
                               >
                                 <td
                                   data-label="Ticker"
@@ -1708,357 +1584,6 @@ export default function DashboardPage() {
                 {/* ── MUTUAL FUNDS ── */}
                 {holdingsSubTab === "Mutual Funds" && (
                   <>
-                    {showMfForm && (
-                      <div
-                        style={{
-                          marginBottom: "1rem",
-                          padding: "1rem",
-                          background: "rgba(139,92,246,0.06)",
-                          borderRadius: "0.85rem",
-                          border: "1px solid rgba(139,92,246,0.2)",
-                          display: "flex",
-                          flexDirection: "column",
-                          overflow: "visible",
-                          gap: "0.7rem",
-                        }}
-                      >
-                        <p
-                          style={{
-                            margin: 0,
-                            color: "#a78bfa",
-                            fontSize: "0.78rem",
-                            fontWeight: 700,
-                            letterSpacing: "0.08em",
-                          }}
-                        >
-                          ADD MUTUAL FUND
-                        </p>
-
-                        {/* Fund search */}
-                        <div
-                          style={{ position: "relative", overflow: "visible" }}
-                        >
-                          <p
-                            style={{
-                              margin: "0 0 0.3rem",
-                              color: "#94a3b8",
-                              fontSize: "0.75rem",
-                              fontWeight: 600,
-                            }}
-                          >
-                            SEARCH FUND
-                          </p>
-                          <input
-                            type="text"
-                            placeholder="e.g. Mirae Asset, Axis Bluechip..."
-                            value={mfQuery}
-                            onChange={(e) => {
-                              setMfQuery(e.target.value);
-                              searchMf(e.target.value);
-                            }}
-                            style={{ ...inputStyle, fontSize: "0.9rem" }}
-                          />
-                          {mfSearching && (
-                            <p
-                              style={{
-                                margin: "4px 0 0",
-                                color: "#94a3b8",
-                                fontSize: "0.72rem",
-                              }}
-                            >
-                              Searching...
-                            </p>
-                          )}
-                          {mfResults.length > 0 && !selectedMf && (
-                            <div
-                              style={{
-                                position: "absolute",
-                                top: "calc(100% + 4px)",
-                                left: 0,
-                                right: 0,
-                                backgroundColor: "#0f172a",
-                                border: "1px solid rgba(255,255,255,0.15)",
-                                borderRadius: "0.75rem",
-                                overflow: "hidden",
-                                zIndex: 500,
-                                boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-                                maxHeight: "180px",
-                                overflowY: "auto",
-                              }}
-                            >
-                              {mfResults.map((mf) => (
-                                <div
-                                  key={mf.schemeCode}
-                                  onMouseDown={() => {
-                                    setSelectedMf(mf);
-                                    fetchLiveMfNav(mf.schemeCode);
-                                    setMfQuery(mf.schemeName);
-                                    setMfResults([]);
-                                  }}
-                                  style={{
-                                    padding: "0.65rem 1rem",
-                                    cursor: "pointer",
-                                    borderBottom:
-                                      "1px solid rgba(255,255,255,0.06)",
-                                  }}
-                                  onMouseEnter={(e) => {
-                                    e.currentTarget.style.backgroundColor =
-                                      "rgba(139,92,246,0.1)";
-                                  }}
-                                  onMouseLeave={(e) => {
-                                    e.currentTarget.style.backgroundColor =
-                                      "transparent";
-                                  }}
-                                >
-                                  <p
-                                    style={{
-                                      margin: 0,
-                                      color: "#a78bfa",
-                                      fontWeight: 700,
-                                      fontSize: "0.78rem",
-                                    }}
-                                  >
-                                    {mf.schemeCode}
-                                  </p>
-                                  <p
-                                    style={{
-                                      margin: "2px 0 0",
-                                      color: "#94a3b8",
-                                      fontSize: "0.75rem",
-                                    }}
-                                  >
-                                    {mf.schemeName}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          {selectedMf && (
-                            <div
-                              style={{
-                                marginTop: "6px",
-                                padding: "8px 12px",
-                                borderRadius: "8px",
-                                background: "rgba(139,92,246,0.08)",
-                                border: "1px solid rgba(139,92,246,0.25)",
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                              }}
-                            >
-                              <div>
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    color: "#a78bfa",
-                                    fontSize: "0.72rem",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {selectedMf.schemeCode}
-                                </p>
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    color: "#cbd5e1",
-                                    fontSize: "0.72rem",
-                                  }}
-                                >
-                                  {selectedMf.schemeName}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedMf(null);
-                                  setMfQuery("");
-                                  setLiveMfNav(null);
-                                }}
-                                style={{
-                                  background: "transparent",
-                                  border: "none",
-                                  color: "#64748b",
-                                  cursor: "pointer",
-                                }}
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {selectedMf && (
-                          <>
-                            {/* Purchase date */}
-                            <div>
-                              <p
-                                style={{
-                                  margin: "0 0 0.3rem",
-                                  color: "#94a3b8",
-                                  fontSize: "0.75rem",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                PURCHASE DATE
-                              </p>
-                              <input
-                                type="date"
-                                value={mfBuyDate}
-                                onChange={(e) => setMfBuyDate(e.target.value)}
-                                style={inputStyle}
-                              />
-                            </div>
-
-                            {(liveMfNavFetching || liveMfNav !== null) && (
-                              <div
-                                style={{
-                                  padding: "0.75rem 0.9rem",
-                                  borderRadius: "0.75rem",
-                                  border: "1px solid rgba(139,92,246,0.2)",
-                                  backgroundColor: "rgba(139,92,246,0.08)",
-                                }}
-                              >
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    color: "#f8fafc",
-                                    fontSize: "0.8rem",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  Current NAV:
-                                </p>
-                                <p
-                                  style={{
-                                    margin: "0.25rem 0 0",
-                                    color: "#a78bfa",
-                                    fontSize: "1rem",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {liveMfNavFetching
-                                    ? "Fetching..."
-                                    : `₹${liveMfNav?.toFixed(4)}`}
-                                </p>
-                              </div>
-                            )}
-
-                            {/* Purchase NAV */}
-                            <div>
-                              <p
-                                style={{
-                                  margin: "0 0 0.3rem",
-                                  color: "#94a3b8",
-                                  fontSize: "0.75rem",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                PURCHASE NAV (₹)
-                              </p>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="e.g. 45.23"
-                                value={mfBuyNav}
-                                onChange={(e) => {
-                                  if (/^\d*\.?\d*$/.test(e.target.value))
-                                    setMfBuyNav(e.target.value);
-                                }}
-                                style={{ ...inputStyle, fontSize: "1rem" }}
-                              />
-                            </div>
-
-                            {/* Units */}
-                            <div>
-                              <p
-                                style={{
-                                  margin: "0 0 0.3rem",
-                                  color: "#94a3b8",
-                                  fontSize: "0.75rem",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                UNITS PURCHASED
-                              </p>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="e.g. 500.123"
-                                value={mfUnits}
-                                onChange={(e) => {
-                                  if (/^\d*\.?\d*$/.test(e.target.value))
-                                    setMfUnits(e.target.value);
-                                }}
-                                style={{ ...inputStyle, fontSize: "1rem" }}
-                              />
-                            </div>
-
-                            {mfError && (
-                              <p
-                                style={{
-                                  margin: 0,
-                                  color: "#ef4444",
-                                  fontSize: "0.78rem",
-                                }}
-                              >
-                                {mfError}
-                              </p>
-                            )}
-
-                            <div style={{ display: "flex", gap: "0.5rem" }}>
-                              <button
-                                type="button"
-                                onClick={onSubmitMf}
-                                disabled={mfSubmitting}
-                                style={{
-                                  flex: 1,
-                                  background: "#8b5cf6",
-                                  color: "white",
-                                  borderRadius: "20px",
-                                  padding: "8px 16px",
-                                  fontSize: "13px",
-                                  fontWeight: 600,
-                                  border: "none",
-                                  cursor: mfSubmitting
-                                    ? "not-allowed"
-                                    : "pointer",
-                                  opacity: mfSubmitting ? 0.7 : 1,
-                                  fontFamily: "inherit",
-                                }}
-                              >
-                                {mfSubmitting ? "Adding..." : "Add Fund"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowMfForm(false);
-                                  setMfError("");
-                                  setSelectedMf(null);
-                                  setMfQuery("");
-                                  setMfBuyNav("");
-                                  setMfUnits("");
-                                  setMfBuyDate("");
-                                }}
-                                style={{
-                                  background: "transparent",
-                                  color: "#94a3b8",
-                                  borderRadius: "20px",
-                                  padding: "8px 16px",
-                                  fontSize: "13px",
-                                  fontWeight: 600,
-                                  border: "1px solid rgba(255,255,255,0.1)",
-                                  cursor: "pointer",
-                                  fontFamily: "inherit",
-                                }}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-
                     {/* MF Cards */}
                     {mfHoldings.length === 0 ? (
                       <div
@@ -2073,7 +1598,13 @@ export default function DashboardPage() {
                         started.
                       </div>
                     ) : (
-                      <div style={{ display: "grid", gap: "0.75rem" }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
+                          gap: "0.85rem",
+                        }}
+                      >
                         {mfHoldings.map((h) => (
                           <div
                             key={h.id}
@@ -2230,158 +1761,6 @@ export default function DashboardPage() {
                 {/* ── FD ── */}
                 {holdingsSubTab === "FD" && (
                   <>
-                    {showFdForm && (
-                      <div
-                        style={{
-                          backgroundColor: "#0f172a",
-                          border: "1px solid rgba(16,185,129,0.25)",
-                          borderRadius: "0.75rem",
-                          padding: "1rem",
-                          marginBottom: "1rem",
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "repeat(auto-fit, minmax(130px,1fr))",
-                            gap: "0.75rem",
-                            marginBottom: "0.75rem",
-                          }}
-                        >
-                          <div>
-                            <label
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              Bank / Institution
-                            </label>
-                            <input
-                              style={inputStyle}
-                              placeholder="e.g. SBI"
-                              value={fdBank}
-                              onChange={(e) => setFdBank(e.target.value)}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              Start Date
-                            </label>
-                            <input
-                              type="date"
-                              style={inputStyle}
-                              value={fdStartDate}
-                              onChange={(e) => setFdStartDate(e.target.value)}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              Principal (₹)
-                            </label>
-                            <input
-                              type="number"
-                              style={inputStyle}
-                              placeholder="₹"
-                              value={fdPrincipal}
-                              onChange={(e) => setFdPrincipal(e.target.value)}
-                              min="0"
-                            />
-                          </div>
-                          <div>
-                            <label
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              Interest Rate (%)
-                            </label>
-                            <input
-                              type="number"
-                              style={inputStyle}
-                              placeholder="% p.a."
-                              value={fdRate}
-                              onChange={(e) => setFdRate(e.target.value)}
-                              min="0"
-                              step="0.01"
-                            />
-                          </div>
-                          <div>
-                            <label
-                              style={{
-                                fontSize: 11,
-                                color: "#64748b",
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              Maturity Date{" "}
-                              <span style={{ color: "#475569" }}>
-                                (optional)
-                              </span>
-                            </label>
-                            <input
-                              type="date"
-                              style={inputStyle}
-                              value={fdMaturityDate}
-                              onChange={(e) =>
-                                setFdMaturityDate(e.target.value)
-                              }
-                            />
-                          </div>
-                        </div>
-
-                        {fdError && (
-                          <div
-                            style={{
-                              color: "#ef4444",
-                              fontSize: 12,
-                              marginBottom: 8,
-                            }}
-                          >
-                            {fdError}
-                          </div>
-                        )}
-
-                        <button
-                          onClick={onSubmitFd}
-                          disabled={fdSubmitting}
-                          style={{
-                            ...buttonBaseStyle,
-                            backgroundColor: "#10b981",
-                            color: "#fff",
-                            padding: "7px 22px",
-                          }}
-                        >
-                          {fdSubmitting ? (
-                            <span className="loader-spin" />
-                          ) : (
-                            "Add FD"
-                          )}
-                        </button>
-                      </div>
-                    )}
-
                     {/* FD Cards */}
                     {fdHoldings.length === 0 ? (
                       <div
@@ -2395,7 +1774,13 @@ export default function DashboardPage() {
                         No FDs yet. Click &quot;+ Add FD&quot; to get started.
                       </div>
                     ) : (
-                      <div style={{ display: "grid", gap: "0.75rem" }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
+                          gap: "0.85rem",
+                        }}
+                      >
                         {fdHoldings.map((h) => (
                           <div
                             key={h.id}
@@ -2554,143 +1939,6 @@ export default function DashboardPage() {
               <div>
                 {watchlistSubTab === "Stocks" && (
                   <>
-                    {showWatchlistInput && (
-                      <div
-                        style={{ marginBottom: "1rem", position: "relative" }}
-                      >
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <div style={{ flex: 1, position: "relative" }}>
-                            <input
-                              style={inputStyle}
-                              placeholder="Search NSE ticker…"
-                              value={watchInputTicker}
-                              onChange={(e) => {
-                                setWatchInputTicker(e.target.value);
-                                setShowWatchTickerDrop(true);
-                              }}
-                              onFocus={() => setShowWatchTickerDrop(true)}
-                              onBlur={() =>
-                                setTimeout(
-                                  () => setShowWatchTickerDrop(false),
-                                  150,
-                                )
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  handleWatchlistAdd();
-                                }
-                              }}
-                              autoFocus
-                            />
-                            {showWatchTickerDrop &&
-                              watchTickerSuggestions.length > 0 && (
-                                <div
-                                  style={{
-                                    position: "absolute",
-                                    top: "100%",
-                                    left: 0,
-                                    right: 0,
-                                    zIndex: 50,
-                                    backgroundColor: "#1e293b",
-                                    border: "1px solid rgba(255,255,255,0.1)",
-                                    borderRadius: "0.5rem",
-                                    marginTop: 2,
-                                    overflow: "hidden",
-                                  }}
-                                >
-                                  {watchTickerSuggestions.map((t) => (
-                                    <div
-                                      key={t.symbol}
-                                      onMouseDown={() => {
-                                        setWatchInputTicker(t.symbol);
-                                        setShowWatchTickerDrop(false);
-                                      }}
-                                      style={{
-                                        padding: "0.5rem 0.75rem",
-                                        cursor: "pointer",
-                                        fontSize: 13,
-                                        borderBottom:
-                                          "1px solid rgba(255,255,255,0.05)",
-                                      }}
-                                      onMouseEnter={(e) => {
-                                        e.currentTarget.style.backgroundColor =
-                                          "rgba(255,255,255,0.06)";
-                                      }}
-                                      onMouseLeave={(e) => {
-                                        e.currentTarget.style.backgroundColor =
-                                          "transparent";
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          color: "#f97316",
-                                          fontWeight: 600,
-                                        }}
-                                      >
-                                        {t.symbol}
-                                      </span>
-                                      <span
-                                        style={{
-                                          color: "#64748b",
-                                          marginLeft: 8,
-                                          fontSize: 11,
-                                        }}
-                                      >
-                                        {t.full}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                          </div>
-                          <button
-                            onClick={handleWatchlistAdd}
-                            disabled={watchInputLoading}
-                            style={{
-                              ...buttonBaseStyle,
-                              backgroundColor: "#f97316",
-                              color: "#fff",
-                              borderRadius: "0.75rem",
-                              padding: "6px 16px",
-                            }}
-                          >
-                            {watchInputLoading ? (
-                              <span className="loader-spin" />
-                            ) : (
-                              "Add"
-                            )}
-                          </button>
-                          <button
-                            onClick={() => {
-                              setShowWatchlistInput(false);
-                              setWatchInputTicker("");
-                              setWatchInputError("");
-                            }}
-                            style={{
-                              ...buttonBaseStyle,
-                              backgroundColor: "rgba(255,255,255,0.07)",
-                              color: "#94a3b8",
-                              borderRadius: "0.75rem",
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                        {watchInputError && (
-                          <div
-                            style={{
-                              color: "#ef4444",
-                              fontSize: 12,
-                              marginTop: 4,
-                            }}
-                          >
-                            {watchInputError}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
                     {watchlistLoading ? (
                       <div style={{ display: "grid", gap: "0.5rem" }}>
                         {[1, 2, 3].map((i) => (
@@ -2721,14 +1969,16 @@ export default function DashboardPage() {
                         a stock.
                       </div>
                     ) : (
-                      <div style={{ display: "grid", gap: "0.5rem" }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                          gap: "0.75rem",
+                        }}
+                      >
                         {watchlist.map((item) => (
                           <div
                             key={item.ticker}
-                            onClick={() => {
-                              setSelectedTicker(item.ticker);
-                              setDrawerOpen(true);
-                            }}
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -2737,7 +1987,6 @@ export default function DashboardPage() {
                               borderRadius: "0.75rem",
                               border: "1px solid rgba(255,255,255,0.07)",
                               backgroundColor: "rgba(15,23,42,0.5)",
-                              cursor: "pointer",
                               gap: "0.5rem",
                               marginBottom: "6px",
                             }}
@@ -2856,180 +2105,6 @@ export default function DashboardPage() {
 
                 {watchlistSubTab === "Mutual Funds" && (
                   <>
-                    <div style={{ marginBottom: "0.85rem" }}>
-                      <div style={{ position: "relative" }}>
-                        <input
-                          type="text"
-                          placeholder="Search fund e.g. Mirae Asset, Axis..."
-                          value={watchMfQuery}
-                          onChange={(e) => {
-                            setWatchMfQuery(e.target.value);
-                            searchWatchMf(e.target.value);
-                          }}
-                          style={{ ...inputStyle, fontSize: "0.9rem" }}
-                        />
-                        {watchMfSearching && (
-                          <p
-                            style={{
-                              margin: "4px 0 0",
-                              color: "#94a3b8",
-                              fontSize: "0.72rem",
-                            }}
-                          >
-                            Searching...
-                          </p>
-                        )}
-                        {watchMfResults.length > 0 && !watchMfSelected && (
-                          <div
-                            style={{
-                              position: "absolute",
-                              top: "calc(100% + 4px)",
-                              left: 0,
-                              right: 0,
-                              backgroundColor: "#0f172a",
-                              border: "1px solid rgba(255,255,255,0.15)",
-                              borderRadius: "0.75rem",
-                              overflow: "hidden",
-                              zIndex: 200,
-                              boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-                              maxHeight: "180px",
-                              overflowY: "auto",
-                            }}
-                          >
-                            {watchMfResults.map((mf) => (
-                              <div
-                                key={mf.schemeCode}
-                                onMouseDown={() => {
-                                  setWatchMfSelected(mf);
-                                  setWatchMfQuery(mf.schemeName);
-                                  setWatchMfResults([]);
-                                }}
-                                style={{
-                                  padding: "0.65rem 1rem",
-                                  cursor: "pointer",
-                                  borderBottom:
-                                    "1px solid rgba(255,255,255,0.06)",
-                                }}
-                                onMouseEnter={(e) =>
-                                  (e.currentTarget.style.backgroundColor =
-                                    "rgba(139,92,246,0.1)")
-                                }
-                                onMouseLeave={(e) =>
-                                  (e.currentTarget.style.backgroundColor =
-                                    "transparent")
-                                }
-                              >
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    color: "#a78bfa",
-                                    fontWeight: 700,
-                                    fontSize: "0.78rem",
-                                  }}
-                                >
-                                  {mf.schemeCode}
-                                </p>
-                                <p
-                                  style={{
-                                    margin: "2px 0 0",
-                                    color: "#94a3b8",
-                                    fontSize: "0.75rem",
-                                  }}
-                                >
-                                  {mf.schemeName}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {watchMfSelected && (
-                        <div
-                          style={{
-                            marginTop: "6px",
-                            padding: "8px 12px",
-                            borderRadius: "8px",
-                            background: "rgba(139,92,246,0.08)",
-                            border: "1px solid rgba(139,92,246,0.25)",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <div>
-                            <p
-                              style={{
-                                margin: 0,
-                                color: "#a78bfa",
-                                fontSize: "0.72rem",
-                                fontWeight: 700,
-                              }}
-                            >
-                              {watchMfSelected.schemeCode}
-                            </p>
-                            <p
-                              style={{
-                                margin: 0,
-                                color: "#cbd5e1",
-                                fontSize: "0.72rem",
-                              }}
-                            >
-                              {watchMfSelected.schemeName}
-                            </p>
-                          </div>
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            <button
-                              type="button"
-                              onClick={handleAddMfWatchlist}
-                              disabled={watchMfAdding}
-                              style={{
-                                background: "#8b5cf6",
-                                color: "white",
-                                border: "none",
-                                borderRadius: "20px",
-                                padding: "5px 14px",
-                                fontSize: "12px",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                                opacity: watchMfAdding ? 0.7 : 1,
-                                fontFamily: "inherit",
-                              }}
-                            >
-                              {watchMfAdding ? "Adding..." : "Add"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setWatchMfSelected(null);
-                                setWatchMfQuery("");
-                              }}
-                              style={{
-                                background: "transparent",
-                                border: "none",
-                                color: "#64748b",
-                                cursor: "pointer",
-                                fontSize: "1rem",
-                              }}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                      {watchMfError && (
-                        <p
-                          style={{
-                            margin: "4px 0 0",
-                            color: "#ef4444",
-                            fontSize: "0.75rem",
-                          }}
-                        >
-                          {watchMfError}
-                        </p>
-                      )}
-                    </div>
-
                     {watchlistLoading ? (
                       <div style={{ display: "grid", gap: "0.6rem" }}>
                         {[1, 2].map((i) => (
@@ -3072,7 +2147,13 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     ) : (
-                      <div style={{ display: "grid", gap: "0.5rem" }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                          gap: "0.75rem",
+                        }}
+                      >
                         {watchlist
                           .filter(
                             (item) =>
@@ -3217,16 +2298,7 @@ export default function DashboardPage() {
                   { label: "Market", value: "market" },
                   { label: "Banking", value: "banking" },
                   { label: "IT", value: "it" },
-                  { label: "Pharma", value: "pharma" },
-                  { label: "Auto", value: "auto" },
-                  { label: "Energy", value: "energy" },
-                  { label: "Finance", value: "finance" },
-                  { label: "Mutual Funds", value: "mf" },
-                  { label: "IPO", value: "ipo" },
                   { label: "Economy", value: "economy" },
-                  { label: "SEBI", value: "sebi" },
-                  { label: "Govt Policy", value: "policy" },
-                  { label: "Rupee", value: "rupee" },
                 ].map((cat) => (
                   <button
                     key={cat.value}
@@ -3521,6 +2593,1099 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* ── ADD MUTUAL FUND MODAL ── */}
+      {showMfForm && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick={() => setShowMfForm(false)}
+        >
+          <div
+            style={{
+              ...cardStyle,
+              backgroundColor: "#0f172a",
+              padding: "1.5rem",
+              maxWidth: 460,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(139,92,246,0.28)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "1.1rem",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>
+                  Add Mutual Fund
+                </div>
+                <div style={{ fontSize: 12, color: "#a78bfa", marginTop: 2 }}>
+                  Search an AMFI scheme and enter your purchase details.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMfForm(false)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  fontSize: 20,
+                  cursor: "pointer",
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gap: "0.85rem" }}>
+              <div style={{ position: "relative" }}>
+                <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                  Search Mutual Fund
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mirae Asset, Axis Bluechip..."
+                  value={mfQuery}
+                  onChange={(e) => {
+                    setMfQuery(e.target.value);
+                    searchMf(e.target.value);
+                  }}
+                  style={inputStyle}
+                />
+                {mfSearching && (
+                  <p style={{ margin: "4px 0 0", color: "#94a3b8", fontSize: "0.72rem" }}>
+                    Searching...
+                  </p>
+                )}
+                {mfResults.length > 0 && !selectedMf && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "calc(100% + 4px)",
+                      left: 0,
+                      right: 0,
+                      backgroundColor: "#1e293b",
+                      border: "1px solid rgba(255,255,255,0.15)",
+                      borderRadius: "0.65rem",
+                      overflow: "hidden",
+                      zIndex: 500,
+                      boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+                      maxHeight: "190px",
+                      overflowY: "auto",
+                    }}
+                  >
+                    {mfResults.map((mf) => (
+                      <div
+                        key={mf.schemeCode}
+                        onMouseDown={() => {
+                          setSelectedMf(mf);
+                          fetchLiveMfNav(mf.schemeCode);
+                          setMfQuery(mf.schemeName);
+                          setMfResults([]);
+                        }}
+                        style={{
+                          padding: "0.6rem 0.9rem",
+                          cursor: "pointer",
+                          borderBottom: "1px solid rgba(255,255,255,0.06)",
+                        }}
+                      >
+                        <p style={{ margin: 0, color: "#a78bfa", fontWeight: 700, fontSize: "0.78rem" }}>
+                          {mf.schemeCode}
+                        </p>
+                        <p style={{ margin: "2px 0 0", color: "#cbd5e1", fontSize: "0.75rem" }}>
+                          {mf.schemeName}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {selectedMf && (
+                  <div
+                    style={{
+                      marginTop: "6px",
+                      padding: "8px 12px",
+                      borderRadius: "8px",
+                      background: "rgba(139,92,246,0.1)",
+                      border: "1px solid rgba(139,92,246,0.28)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div>
+                      <p style={{ margin: 0, color: "#a78bfa", fontSize: "0.72rem", fontWeight: 700 }}>
+                        {selectedMf.schemeCode}
+                      </p>
+                      <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.75rem" }}>
+                        {selectedMf.schemeName}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMf(null);
+                        setMfQuery("");
+                        setLiveMfNav(null);
+                      }}
+                      style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {selectedMf && (
+                <>
+                  {(liveMfNavFetching || liveMfNav !== null) && (
+                    <div
+                      style={{
+                        padding: "0.65rem 0.85rem",
+                        borderRadius: "0.75rem",
+                        border: "1px solid rgba(139,92,246,0.22)",
+                        backgroundColor: "rgba(139,92,246,0.08)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <span style={{ color: "#cbd5e1", fontSize: "0.8rem", fontWeight: 600 }}>Current NAV</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ color: "#a78bfa", fontSize: "0.95rem", fontWeight: 700 }}>
+                          {liveMfNavFetching ? "Fetching..." : `₹${liveMfNav?.toFixed(2)}`}
+                        </span>
+                        {!liveMfNavFetching && liveMfNav !== null && (
+                          <button
+                            type="button"
+                            onClick={() => setMfBuyNav(liveMfNav.toFixed(2))}
+                            style={{
+                              background: "rgba(139,92,246,0.2)",
+                              border: "1px solid rgba(139,92,246,0.35)",
+                              color: "#c4b5fd",
+                              borderRadius: "999px",
+                              padding: "2px 8px",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Use NAV
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                    <div>
+                      <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                        Purchase Date
+                      </label>
+                      <input
+                        type="date"
+                        value={mfBuyDate}
+                        onChange={(e) => setMfBuyDate(e.target.value)}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                        Purchase NAV (₹)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="e.g. 45.23"
+                        value={mfBuyNav}
+                        onChange={(e) => {
+                          if (/^\d*\.?\d*$/.test(e.target.value)) setMfBuyNav(e.target.value);
+                        }}
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                      Units Purchased
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="e.g. 500.123"
+                      value={mfUnits}
+                      onChange={(e) => {
+                        if (/^\d*\.?\d*$/.test(e.target.value)) setMfUnits(e.target.value);
+                      }}
+                      style={inputStyle}
+                    />
+                  </div>
+
+                  {(Number(mfBuyNav) > 0 || Number(mfUnits) > 0) && (
+                    <div
+                      style={{
+                        borderRadius: "0.75rem",
+                        backgroundColor: "rgba(30,41,59,0.55)",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        padding: "0.65rem 0.85rem",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <span style={{ color: "#94a3b8" }}>Total Invested</span>
+                      <span style={{ ...numberStyle, fontSize: 16, fontWeight: 700, color: "#f8fafc" }}>
+                        {formatCurrency((Number(mfBuyNav) || 0) * (Number(mfUnits) || 0))}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {mfError && (
+                <div style={{ color: "#f87171", fontSize: 12 }}>{mfError}</div>
+              )}
+
+              <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMfForm(false);
+                    setMfError("");
+                    setSelectedMf(null);
+                    setMfQuery("");
+                    setMfBuyNav("");
+                    setMfUnits("");
+                    setMfBuyDate("");
+                  }}
+                  style={{ ...buttonBaseStyle, backgroundColor: "#1e293b", color: "#cbd5e1" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={onSubmitMf}
+                  disabled={mfSubmitting || !selectedMf}
+                  style={{
+                    ...buttonBaseStyle,
+                    backgroundColor: "#8b5cf6",
+                    color: "#fff",
+                    opacity: mfSubmitting || !selectedMf ? 0.65 : 1,
+                  }}
+                >
+                  {mfSubmitting ? "Adding..." : "Add Fund"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ADD FD MODAL ── */}
+      {showFdForm && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick={() => setShowFdForm(false)}
+        >
+          <div
+            style={{
+              ...cardStyle,
+              backgroundColor: "#0f172a",
+              padding: "1.5rem",
+              maxWidth: 460,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(16,185,129,0.28)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "1.1rem",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>
+                  Add Fixed Deposit
+                </div>
+                <div style={{ fontSize: 12, color: "#10b981", marginTop: 2 }}>
+                  Enter your bank FD principal, interest rate, and dates.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFdForm(false)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  fontSize: 20,
+                  cursor: "pointer",
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gap: "0.85rem" }}>
+              <div>
+                <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                  Bank / Institution
+                </label>
+                <input
+                  style={inputStyle}
+                  placeholder="e.g. SBI, HDFC Bank"
+                  value={fdBank}
+                  onChange={(e) => setFdBank(e.target.value)}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                    Principal (₹)
+                  </label>
+                  <input
+                    type="number"
+                    style={inputStyle}
+                    placeholder="₹ 100000"
+                    value={fdPrincipal}
+                    onChange={(e) => setFdPrincipal(e.target.value)}
+                    min="0"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                    Interest Rate (% p.a.)
+                  </label>
+                  <input
+                    type="number"
+                    style={inputStyle}
+                    placeholder="e.g. 7.25"
+                    value={fdRate}
+                    onChange={(e) => setFdRate(e.target.value)}
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                    Start Date
+                  </label>
+                  <input
+                    type="date"
+                    style={inputStyle}
+                    value={fdStartDate}
+                    onChange={(e) => setFdStartDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                    Maturity Date <span style={{ color: "#64748b" }}>(optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    style={inputStyle}
+                    value={fdMaturityDate}
+                    onChange={(e) => setFdMaturityDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {fdError && <div style={{ color: "#f87171", fontSize: 12 }}>{fdError}</div>}
+
+              <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowFdForm(false)}
+                  style={{ ...buttonBaseStyle, backgroundColor: "#1e293b", color: "#cbd5e1" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={onSubmitFd}
+                  disabled={fdSubmitting}
+                  style={{ ...buttonBaseStyle, backgroundColor: "#10b981", color: "#fff" }}
+                >
+                  {fdSubmitting ? <span className="loader-spin" /> : "Add FD"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ADD WATCHLIST STOCK MODAL ── */}
+      {showWatchlistInput && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick={() => setShowWatchlistInput(false)}
+        >
+          <div
+            style={{
+              ...cardStyle,
+              backgroundColor: "#0f172a",
+              padding: "1.5rem",
+              maxWidth: 420,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(249,115,22,0.28)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "1rem",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>Add Stock to Watchlist</div>
+                <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>Track live price and sentiment for an NSE ticker.</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWatchlistInput(false)}
+                style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: 20, cursor: "pointer", lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ position: "relative", marginBottom: "1rem" }}>
+              <input
+                style={inputStyle}
+                placeholder="Search NSE ticker (e.g. RELIANCE, TCS)…"
+                value={watchInputTicker}
+                onChange={(e) => {
+                  setWatchInputTicker(e.target.value);
+                  setShowWatchTickerDrop(true);
+                }}
+                onFocus={() => setShowWatchTickerDrop(true)}
+                onBlur={() => setTimeout(() => setShowWatchTickerDrop(false), 150)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleWatchlistAdd();
+                  }
+                }}
+                autoFocus
+              />
+              {showWatchTickerDrop && watchTickerSuggestions.length > 0 && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    right: 0,
+                    zIndex: 50,
+                    backgroundColor: "#1e293b",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                    borderRadius: "0.65rem",
+                    marginTop: 4,
+                    maxHeight: "190px",
+                    overflowY: "auto",
+                  }}
+                >
+                  {watchTickerSuggestions.map((t) => (
+                    <div
+                      key={t.symbol}
+                      onMouseDown={() => {
+                        setWatchInputTicker(t.symbol);
+                        setShowWatchTickerDrop(false);
+                      }}
+                      style={{
+                        padding: "0.55rem 0.85rem",
+                        cursor: "pointer",
+                        fontSize: 13,
+                        borderBottom: "1px solid rgba(255,255,255,0.05)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <span style={{ color: "#f97316", fontWeight: 700 }}>{t.symbol}</span>
+                      <span style={{ color: "#94a3b8", fontSize: 11 }}>{t.full}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {watchInputError && (
+                <div style={{ color: "#f87171", fontSize: 12, marginTop: 6 }}>{watchInputError}</div>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowWatchlistInput(false);
+                  setWatchInputTicker("");
+                  setWatchInputError("");
+                }}
+                style={{ ...buttonBaseStyle, backgroundColor: "#1e293b", color: "#cbd5e1" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleWatchlistAdd}
+                disabled={watchInputLoading}
+                style={{ ...buttonBaseStyle, backgroundColor: "#f97316", color: "#fff" }}
+              >
+                {watchInputLoading ? <span className="loader-spin" /> : "Add to Watchlist"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ADD WATCHLIST MF MODAL ── */}
+      {showWatchMfModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick={() => setShowWatchMfModal(false)}
+        >
+          <div
+            style={{
+              ...cardStyle,
+              backgroundColor: "#0f172a",
+              padding: "1.5rem",
+              maxWidth: 440,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(139,92,246,0.28)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "1rem",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>Add Mutual Fund to Watchlist</div>
+                <div style={{ fontSize: 12, color: "#a78bfa", marginTop: 2 }}>Search an AMFI scheme to track its NAV.</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWatchMfModal(false)}
+                style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: 20, cursor: "pointer", lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ position: "relative", marginBottom: "1rem" }}>
+              <input
+                type="text"
+                placeholder="Search fund e.g. Mirae Asset, Axis..."
+                value={watchMfQuery}
+                onChange={(e) => {
+                  setWatchMfQuery(e.target.value);
+                  searchWatchMf(e.target.value);
+                }}
+                style={inputStyle}
+                autoFocus
+              />
+              {watchMfSearching && (
+                <p style={{ margin: "4px 0 0", color: "#94a3b8", fontSize: "0.72rem" }}>Searching...</p>
+              )}
+              {watchMfResults.length > 0 && !watchMfSelected && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 4px)",
+                    left: 0,
+                    right: 0,
+                    backgroundColor: "#1e293b",
+                    border: "1px solid rgba(255,255,255,0.15)",
+                    borderRadius: "0.65rem",
+                    overflow: "hidden",
+                    zIndex: 200,
+                    maxHeight: "190px",
+                    overflowY: "auto",
+                  }}
+                >
+                  {watchMfResults.map((mf) => (
+                    <div
+                      key={mf.schemeCode}
+                      onMouseDown={() => {
+                        setWatchMfSelected(mf);
+                        setWatchMfQuery(mf.schemeName);
+                        setWatchMfResults([]);
+                      }}
+                      style={{
+                        padding: "0.6rem 0.9rem",
+                        cursor: "pointer",
+                        borderBottom: "1px solid rgba(255,255,255,0.06)",
+                      }}
+                    >
+                      <p style={{ margin: 0, color: "#a78bfa", fontWeight: 700, fontSize: "0.78rem" }}>{mf.schemeCode}</p>
+                      <p style={{ margin: "2px 0 0", color: "#cbd5e1", fontSize: "0.75rem" }}>{mf.schemeName}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {watchMfSelected && (
+                <div
+                  style={{
+                    marginTop: "8px",
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    background: "rgba(139,92,246,0.1)",
+                    border: "1px solid rgba(139,92,246,0.28)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <div>
+                    <p style={{ margin: 0, color: "#a78bfa", fontSize: "0.72rem", fontWeight: 700 }}>{watchMfSelected.schemeCode}</p>
+                    <p style={{ margin: 0, color: "#e2e8f0", fontSize: "0.75rem" }}>{watchMfSelected.schemeName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWatchMfSelected(null);
+                      setWatchMfQuery("");
+                    }}
+                    style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+              {watchMfError && (
+                <p style={{ margin: "6px 0 0", color: "#f87171", fontSize: "0.75rem" }}>{watchMfError}</p>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowWatchMfModal(false);
+                  setWatchMfSelected(null);
+                  setWatchMfQuery("");
+                  setWatchMfError("");
+                }}
+                style={{ ...buttonBaseStyle, backgroundColor: "#1e293b", color: "#cbd5e1" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAddMfWatchlist}
+                disabled={watchMfAdding || !watchMfSelected}
+                style={{
+                  ...buttonBaseStyle,
+                  backgroundColor: "#8b5cf6",
+                  color: "#fff",
+                  opacity: watchMfAdding || !watchMfSelected ? 0.65 : 1,
+                }}
+              >
+                {watchMfAdding ? "Adding..." : "Add to Watchlist"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ADD STOCK MODAL ── */}
+      {showAddForm && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick={() => setShowAddForm(false)}
+        >
+          <form
+            onSubmit={onSubmitHolding}
+            style={{
+              ...cardStyle,
+              backgroundColor: "#0f172a",
+              padding: "1.5rem",
+              maxWidth: 460,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(255,255,255,0.12)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "1.1rem",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>
+                  Add Stock Holding
+                </div>
+                <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
+                  Search an NSE ticker and enter your purchase details.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  fontSize: 20,
+                  cursor: "pointer",
+                  lineHeight: 1,
+                }}
+                aria-label="Close add stock modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gap: "0.9rem", marginBottom: "1.1rem" }}>
+              {/* Ticker */}
+              <div style={{ position: "relative" }}>
+                <label
+                  style={{
+                    fontSize: 11,
+                    color: "#94a3b8",
+                    fontWeight: 600,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 5,
+                  }}
+                >
+                  <span>NSE Ticker</span>
+                  {livePriceFetching && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#94a3b8" }}>
+                      <span className="loader-spin" /> Fetching LTP…
+                    </span>
+                  )}
+                  {livePrice && (
+                    <span style={{ color: "#22c55e", fontWeight: 700 }}>
+                      LTP: ₹{livePrice}
+                    </span>
+                  )}
+                </label>
+                <input
+                  style={inputStyle}
+                  placeholder="e.g. RELIANCE, TCS, HDFCBANK"
+                  value={tickerQuery}
+                  onChange={(e) => {
+                    setTickerQuery(e.target.value);
+                    setFormData((p) => ({
+                      ...p,
+                      ticker: e.target.value.toUpperCase(),
+                    }));
+                    setShowTickerDrop(true);
+                    setLivePrice(null);
+                  }}
+                  onFocus={() => setShowTickerDrop(true)}
+                  onBlur={() => setTimeout(() => setShowTickerDrop(false), 150)}
+                  autoComplete="off"
+                  required
+                />
+                {showTickerDrop && tickerSuggestions.length > 0 && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      left: 0,
+                      right: 0,
+                      zIndex: 50,
+                      backgroundColor: "#1e293b",
+                      border: "1px solid rgba(255,255,255,0.14)",
+                      borderRadius: "0.65rem",
+                      marginTop: 4,
+                      maxHeight: "200px",
+                      overflowY: "auto",
+                      boxShadow: "0 10px 25px rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    {tickerSuggestions.map((t) => (
+                      <div
+                        key={t.symbol}
+                        onMouseDown={() => {
+                          setTickerQuery(t.symbol);
+                          setFormData((p) => ({ ...p, ticker: t.symbol }));
+                          setShowTickerDrop(false);
+                          fetchLivePrice(t.symbol);
+                        }}
+                        style={{
+                          padding: "0.55rem 0.85rem",
+                          cursor: "pointer",
+                          fontSize: 13,
+                          borderBottom: "1px solid rgba(255,255,255,0.05)",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.07)";
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.backgroundColor = "transparent";
+                        }}
+                      >
+                        <span style={{ color: "#f97316", fontWeight: 700 }}>{t.symbol}</span>
+                        <span style={{ color: "#94a3b8", fontSize: 11 }}>{t.full}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                {/* Buy Date */}
+                <div>
+                  <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                    Buy Date
+                  </label>
+                  <input
+                    type="date"
+                    name="buyDate"
+                    style={inputStyle}
+                    value={formData.buyDate}
+                    onChange={onChangeForm}
+                    required
+                  />
+                </div>
+
+                {/* Buy Price */}
+                <div>
+                  <label
+                    style={{
+                      fontSize: 11,
+                      color: "#94a3b8",
+                      fontWeight: 600,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 5,
+                    }}
+                  >
+                    <span>Buy Price (₹)</span>
+                    {livePrice && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((p) => ({ ...p, buyPrice: String(livePrice) }))
+                        }
+                        style={{
+                          background: "rgba(34,197,94,0.14)",
+                          border: "1px solid rgba(34,197,94,0.3)",
+                          color: "#4ade80",
+                          borderRadius: "999px",
+                          padding: "1px 7px",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Use LTP
+                      </button>
+                    )}
+                  </label>
+                  <input
+                    type="number"
+                    name="buyPrice"
+                    style={inputStyle}
+                    placeholder="₹ 0.00"
+                    value={formData.buyPrice}
+                    onChange={onChangeForm}
+                    required
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+              </div>
+
+              {/* Quantity */}
+              <div>
+                <label style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600, display: "block", marginBottom: 5 }}>
+                  Quantity (Shares)
+                </label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((p) => ({
+                        ...p,
+                        quantity: String(Math.max(1, Number(p.quantity || 1) - 1)),
+                      }))
+                    }
+                    style={{
+                      ...buttonBaseStyle,
+                      padding: "6px 14px",
+                      backgroundColor: "#1e293b",
+                      color: "#cbd5e1",
+                      borderRadius: "0.65rem",
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    name="quantity"
+                    style={{ ...inputStyle, textAlign: "center" }}
+                    value={formData.quantity}
+                    onChange={onChangeForm}
+                    required
+                    min="1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((p) => ({
+                        ...p,
+                        quantity: String(Number(p.quantity || 0) + 1),
+                      }))
+                    }
+                    style={{
+                      ...buttonBaseStyle,
+                      padding: "6px 14px",
+                      backgroundColor: "#1e293b",
+                      color: "#cbd5e1",
+                      borderRadius: "0.65rem",
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Order Preview */}
+              {(Number(formData.buyPrice) > 0 || Number(formData.quantity) > 0) && (
+                <div
+                  style={{
+                    borderRadius: "0.75rem",
+                    backgroundColor: "rgba(30,41,59,0.55)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    padding: "0.7rem 0.9rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <span style={{ color: "#94a3b8" }}>Total Invested Value</span>
+                  <span style={{ ...numberStyle, fontSize: 16, fontWeight: 700, color: "#f8fafc" }}>
+                    {formatCurrency((Number(formData.buyPrice) || 0) * (Number(formData.quantity) || 0))}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <div style={{ color: "#f87171", fontSize: 12, marginBottom: "0.75rem" }}>
+                {error}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "0.6rem", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                style={{
+                  ...buttonBaseStyle,
+                  backgroundColor: "#1e293b",
+                  color: "#cbd5e1",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{
+                  ...buttonBaseStyle,
+                  backgroundColor: "#f97316",
+                  color: "#fff",
+                }}
+              >
+                {submitting ? <span className="loader-spin" /> : "Add Holding"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* ── EDIT MODAL ── */}
       {editTarget && (
         <div
@@ -3528,37 +3693,67 @@ export default function DashboardPage() {
             position: "fixed",
             inset: 0,
             zIndex: 100,
-            backgroundColor: "rgba(0,0,0,0.7)",
+            backgroundColor: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(4px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            padding: "1rem",
           }}
           onClick={() => setEditTarget(null)}
         >
           <div
             style={{
               ...cardStyle,
+              backgroundColor: "#0f172a",
               padding: "1.5rem",
-              maxWidth: 380,
-              width: "90%",
-              margin: "0 1rem",
+              maxWidth: 420,
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+              border: "1px solid rgba(255,255,255,0.12)",
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
               style={{
-                fontWeight: 700,
-                fontSize: 16,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
                 marginBottom: "1rem",
-                color: "#f8fafc",
+                paddingBottom: "0.75rem",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
               }}
             >
-              Edit{" "}
-              {editTarget.assetType === "mutual_fund"
-                ? "Fund"
-                : editTarget.assetType === "fd"
-                  ? "FD"
-                  : "Holding"}
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 17, color: "#f8fafc" }}>
+                  Edit{" "}
+                  {editTarget.assetType === "mutual_fund"
+                    ? "Mutual Fund"
+                    : editTarget.assetType === "fd"
+                      ? "Fixed Deposit"
+                      : "Stock Holding"}
+                </div>
+                <div style={{ fontSize: 12, color: "#f97316", fontWeight: 600, marginTop: 2 }}>
+                  {editTarget.assetType === "mutual_fund"
+                    ? editTarget.schemeName || editTarget.ticker
+                    : String(editTarget.ticker || "").replace(".NS", "")}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#94a3b8",
+                  fontSize: 20,
+                  cursor: "pointer",
+                  lineHeight: 1,
+                }}
+                aria-label="Close edit modal"
+              >
+                ×
+              </button>
             </div>
 
             <div
@@ -3671,6 +3866,27 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {(Number(editForm.buyPrice) > 0 || Number(editForm.qty) > 0) && (
+              <div
+                style={{
+                  borderRadius: "0.75rem",
+                  backgroundColor: "rgba(30,41,59,0.55)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  padding: "0.65rem 0.85rem",
+                  marginBottom: "0.9rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ color: "#94a3b8" }}>Updated Invested Value</span>
+                <span style={{ ...numberStyle, fontSize: 16, fontWeight: 700, color: "#f8fafc" }}>
+                  {formatCurrency((Number(editForm.buyPrice) || 0) * (Number(editForm.qty) || 0))}
+                </span>
+              </div>
+            )}
+
             {editError && (
               <div style={{ color: "#ef4444", fontSize: 12, marginBottom: 8 }}>
                 {editError}
@@ -3709,13 +3925,6 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
-
-      {/* ── STOCK INTEL DRAWER ── */}
-      <StockIntelDrawer
-        ticker={selectedTicker}
-        isOpen={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-      />
 
       {/* ── MF INFO DRAWER ── */}
       {mfDrawerOpen && (

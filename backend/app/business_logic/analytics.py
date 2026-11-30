@@ -1,32 +1,25 @@
 import asyncio
 import logging
-import re
 from datetime import date, timedelta
 from datetime import datetime
 from itertools import combinations
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from scipy.optimize import brentq
 from cachetools import TTLCache
 from motor.motor_asyncio import AsyncIOMotorClient
 from app.database.db import get_database_from_client
+from app.fundamentals import get_fundamentals_service
 from app.gemini.gemini_services import get_gemini_response
+from app.market_data import (
+    get_market_data_service,
+    get_nse_master_service,
+    is_supported_market_ticker as _is_yfinance_equity_ticker,
+)
+from app.market_data.yfinance_adapter import YFinanceAdapter
 
 logger = logging.getLogger(__name__)
-
-
-_NSE_BSE_TICKER_RE = re.compile(r"^[A-Z0-9\-_.]+\.(NS|BO)$")
-
-
-def _is_yfinance_equity_ticker(ticker: str) -> bool:
-    normalized = str(ticker or "").strip().upper()
-    if not normalized:
-        return False
-    if normalized.startswith("^"):
-        return True
-    return bool(_NSE_BSE_TICKER_RE.fullmatch(normalized))
 
 
 CANONICAL_SECTORS = {
@@ -109,7 +102,7 @@ def calculate_xirr(cash_flows: list[tuple[datetime, float]]) -> float:
 
 
 async def get_sector(ticker: str, asset_type: str = "stock", db_client=None) -> str:
-    # Short-circuit for non-stock assets.
+    """Resolve an asset's sector via sector cache, NSE company master, FundamentalsService, or Gemini."""
     normalized = str(ticker or "").strip()
     asset = str(asset_type or "stock").strip().lower()
 
@@ -126,10 +119,19 @@ async def get_sector(ticker: str, asset_type: str = "stock", db_client=None) -> 
         if cached and cached.get("sector"):
             return cached["sector"]
 
+    # Check NSE company master seed/DB before external calls.
     try:
-        info = await asyncio.to_thread(lambda: yf.Ticker(ticker).info)
-        raw = (info.get("sector") or info.get("industryDisp") or "") if info else ""
-        if raw:
+        master = await get_nse_master_service().get_company(ticker)
+        if master and master.sector and master.sector != "Unknown":
+            return _normalize_sector(str(master.sector))
+    except Exception:
+        pass
+
+    # Query FundamentalsService (BharatStock -> IndianAPI -> yfinance fallback) with MongoDB cache.
+    try:
+        profile = await get_fundamentals_service().get_company_profile(ticker, strict_nse=False)
+        raw = profile.sector or profile.industry or ""
+        if raw and raw.lower() != "unknown":
             sector = _normalize_sector(str(raw))
             if db is not None:
                 await db.sector_cache.update_one(
@@ -138,7 +140,7 @@ async def get_sector(ticker: str, asset_type: str = "stock", db_client=None) -> 
                         "$set": {
                             "ticker": ticker,
                             "sector": sector,
-                            "source": "yfinance",
+                            "source": profile.source,
                             "updatedAt": datetime.utcnow(),
                         }
                     },
@@ -146,7 +148,7 @@ async def get_sector(ticker: str, asset_type: str = "stock", db_client=None) -> 
                 )
             return sector
     except Exception as e:
-        logger.warning(f"[SECTOR] yfinance failed for {ticker}: {e}")
+        logger.warning(f"[SECTOR] FundamentalsService failed for {ticker}: {e}")
 
     valid = {
         "IT",
@@ -355,20 +357,10 @@ async def get_portfolio_beta(holdings: list) -> dict:
     close_data = None
     if stock_only_holdings:
         all_tickers = [holding["ticker"] for holding in stock_only_holdings] + ["^NSEI"]
-
-        raw = await asyncio.to_thread(
-            yf.download,
+        close_data = await get_market_data_service().get_close_matrix(
             all_tickers,
-            period="6mo",
-            progress=False,
-            auto_adjust=True,
+            period="6M",
         )
-
-        # Flatten MultiIndex
-        if isinstance(raw.columns, pd.MultiIndex):
-            close_data = raw["Close"]
-        else:
-            close_data = raw
 
     beta_results = []
     for holding in stock_only_holdings:
@@ -493,22 +485,12 @@ def compute_correlation_score(holdings: list, close_data: pd.DataFrame = None) -
     try:
         active_close_data = close_data
         if active_close_data is None:
-            raw = yf.download(
+            active_close_data = YFinanceAdapter().fetch_close_matrix(
                 unique_tickers,
-                period="6mo",
+                period="6M",
                 interval="1d",
-                progress=False,
                 auto_adjust=True,
             )
-            if raw is None or raw.empty:
-                return 5.0
-
-            if isinstance(raw.columns, pd.MultiIndex):
-                if "Close" not in raw.columns.get_level_values(0):
-                    return 5.0
-                active_close_data = raw["Close"]
-            else:
-                active_close_data = raw
 
         if active_close_data is None or active_close_data.empty:
             return 5.0
@@ -638,28 +620,16 @@ def get_correlation_matrix(holdings_or_tickers: list) -> dict:
         return "Strong Negative"
 
     try:
-        price_data = yf.download(unique_tickers, period="6mo", interval="1d", auto_adjust=True)
-        if price_data is None or price_data.empty:
+        close_data = YFinanceAdapter().fetch_close_matrix(
+            unique_tickers,
+            period="6M",
+            interval="1d",
+            auto_adjust=True,
+        )
+        if close_data is None or close_data.empty:
             return empty_result
 
-        close_by_ticker = {}
-        if isinstance(price_data.columns, pd.MultiIndex):
-            if "Close" not in price_data.columns.get_level_values(0):
-                return empty_result
-            close_level = price_data["Close"]
-            for ticker in unique_tickers:
-                if ticker in close_level.columns:
-                    close_by_ticker[ticker] = close_level[ticker]
-        else:
-            # Single-ticker shape can be OHLC columns with "Close".
-            if "Close" in price_data.columns and len(unique_tickers) == 1:
-                close_by_ticker[unique_tickers[0]] = price_data["Close"]
-            else:
-                for ticker in unique_tickers:
-                    if ticker in price_data.columns:
-                        close_by_ticker[ticker] = price_data[ticker]
-
-        ordered_tickers = [ticker for ticker in unique_tickers if ticker in close_by_ticker]
+        ordered_tickers = [ticker for ticker in unique_tickers if ticker in close_data.columns]
         if len(ordered_tickers) < 2:
             return {
                 "tickers": ordered_tickers,
@@ -667,7 +637,6 @@ def get_correlation_matrix(holdings_or_tickers: list) -> dict:
                 "pairs": [],
             }
 
-        close_data = pd.DataFrame({ticker: close_by_ticker[ticker] for ticker in ordered_tickers})
         close_data = close_data[ordered_tickers]
 
         corr_df = close_data.corr(method="pearson")
@@ -778,78 +747,25 @@ async def get_benchmark_comparison(holdings: list) -> dict:
         tickers = list(dict.fromkeys(item["ticker"] for item in dated_holdings))
 
         all_tickers = tickers + ["^NSEI"]
-        all_data = yf.download(
+        all_data = await get_market_data_service().get_close_matrix(
             all_tickers,
-            start=start_date.isoformat(),
-            end=end_date.isoformat(),
-            interval="1d",
-            auto_adjust=True,
-            progress=False,
+            start=start_date,
+            end=end_date,
         )
 
         if all_data is None or all_data.empty:
             return {}
 
-        portfolio_data = all_data
-        nifty_data = all_data
-
-        if isinstance(all_data.columns, pd.MultiIndex):
-            if "^NSEI" in all_data.columns.get_level_values(-1):
-                portfolio_data = all_data.loc[:, pd.IndexSlice[:, tickers]]
-                nifty_data = all_data.loc[:, pd.IndexSlice[:, ["^NSEI"]]]
-            elif "^NSEI" in all_data.columns.get_level_values(0):
-                portfolio_data = all_data.loc[:, pd.IndexSlice[tickers, :]]
-                nifty_data = all_data.loc[:, pd.IndexSlice[["^NSEI"], :]]
-        else:
-            if all(ticker in all_data.columns for ticker in all_tickers):
-                portfolio_data = all_data[tickers]
-                nifty_data = all_data[["^NSEI"]]
-
-        if portfolio_data is None or portfolio_data.empty or nifty_data is None or nifty_data.empty:
+        if "^NSEI" not in all_data.columns:
             return {}
 
-        if isinstance(nifty_data.columns, pd.MultiIndex):
-            try:
-                nifty_close = nifty_data["Close"]["^NSEI"]
-            except KeyError:
-                return {}
-        else:
-            if "Close" in nifty_data.columns:
-                nifty_close = nifty_data.get("Close")
-            elif "^NSEI" in nifty_data.columns:
-                nifty_close = nifty_data["^NSEI"]
-            else:
-                nifty_close = None
-
-        if nifty_close is None:
+        nifty_close = all_data["^NSEI"].ffill().dropna()
+        available_tickers = [t for t in tickers if t in all_data.columns]
+        if not available_tickers:
             return {}
 
-        portfolio_close_by_ticker = {}
-        if isinstance(portfolio_data.columns, pd.MultiIndex):
-            if "Close" not in portfolio_data.columns.get_level_values(0):
-                return {}
-            close_level = portfolio_data["Close"]
-            for ticker in tickers:
-                if ticker in close_level.columns:
-                    portfolio_close_by_ticker[ticker] = close_level[ticker]
-        else:
-            if "Close" in portfolio_data.columns and len(tickers) == 1:
-                portfolio_close_by_ticker[tickers[0]] = portfolio_data["Close"]
-            else:
-                for ticker in tickers:
-                    if ticker in portfolio_data.columns:
-                        portfolio_close_by_ticker[ticker] = portfolio_data[ticker]
-
-        if not portfolio_close_by_ticker:
-            return {}
-
-        portfolio_close = pd.DataFrame(
-            {ticker: portfolio_close_by_ticker[ticker] for ticker in tickers if ticker in portfolio_close_by_ticker}
-        )
-
-        portfolio_close = portfolio_close.reindex(columns=tickers)
+        portfolio_close = all_data[available_tickers].reindex(columns=tickers)
         portfolio_close = portfolio_close.ffill().dropna(how="all")
-        nifty_close = nifty_close.ffill().dropna()
 
         if portfolio_close.empty or nifty_close.empty:
             return {}

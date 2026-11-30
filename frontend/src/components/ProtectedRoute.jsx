@@ -1,21 +1,29 @@
-import { useEffect } from 'react'
-import { Navigate } from 'react-router-dom'
-import { useAuth } from '../hooks/useAuth'
+/* eslint-disable react/prop-types */
+import { Navigate } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
 
+const loadingFallbackStyle = {
+  minHeight: "100vh",
+  display: "grid",
+  placeItems: "center",
+  color: "#94a3b8",
+  backgroundColor: "#0d1117",
+  fontFamily: "'DM Sans', sans-serif",
+};
+
+// Gate private routes until the cookie session check finishes, redirecting unauthenticated users to /login.
 const ProtectedRoute = ({ children }) => {
-  const { token, isTokenExpired, logout } = useAuth()
+  const { isAuthenticated, authLoading } = useAuth();
 
-  useEffect(() => {
-    if (token && isTokenExpired) {
-      logout()
-    }
-  }, [token, isTokenExpired, logout])
-
-  if (!token || isTokenExpired) {
-    return <Navigate to='/login' replace />
+  if (authLoading) {
+    return <div style={loadingFallbackStyle}>Loading...</div>;
   }
 
-  return children
-}
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
-export default ProtectedRoute
+  return children;
+};
+
+export default ProtectedRoute;

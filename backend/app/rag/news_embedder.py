@@ -8,6 +8,7 @@ from typing import Any
 
 from app.rag import embeddings
 from app.rag import vector_search as rag_service
+from app.rag.ticker_utils import normalize_ticker
 
 
 def _build_embedding_text(article: dict[str, Any]) -> str:
@@ -69,7 +70,7 @@ def embed_and_store_articles(articles: list[dict]) -> None:
     for item, embedding in zip(prepared_articles, vectors):
         article = item["article"]
         document = {
-            "ticker": article["ticker"],
+            "ticker": normalize_ticker(article["ticker"]),
             "company": article["company"],
             "title": article["title"],
             "description": article.get("description"),

@@ -6,12 +6,18 @@ import logging
 from time import perf_counter
 from typing import Any, Callable
 
+from app.ai_centre.retrieval.exceptions import (
+    EmbeddingRetrievalError,
+    KeywordSearchError,
+    RetrievalError,
+    VectorSearchError,
+)
 from app.ai_centre.retrieval.fusion import reciprocal_rank_fusion
 from app.ai_centre.retrieval.schemas import (
     RetrievalRequest,
     RetrievalResponse,
     RetrievalService,
-    RetrievalSource,
+    RetrievedDocumentReference,
 )
 from app.ai_centre.retrieval.search import keyword_search, vector_search
 
@@ -39,10 +45,12 @@ class HybridRetrievalService(RetrievalService):
         if not request.sources:
             raise ValueError("At least one retrieval source is required")
         requested_sources = set(request.sources)
-        vector_results = []
-        keyword_results = []
+        vector_results: list[RetrievedDocumentReference] = []
+        keyword_results: list[RetrievedDocumentReference] = []
+        vector_error: RetrievalError | None = None
+        keyword_error: RetrievalError | None = None
 
-        if requested_sources:
+        try:
             vector_results = vector_search(
                 request,
                 collection=self._collection,
@@ -52,10 +60,27 @@ class HybridRetrievalService(RetrievalService):
                     else {}
                 ),
             )
+        except (EmbeddingRetrievalError, VectorSearchError) as exc:
+            vector_error = exc
+            logger.warning(
+                "AI Centre vector search failed; continuing with keyword search (%s)",
+                type(exc).__name__,
+            )
+
+        try:
             keyword_results = keyword_search(
                 request,
                 collection=self._collection,
             )
+        except KeywordSearchError as exc:
+            keyword_error = exc
+            logger.warning(
+                "AI Centre keyword search failed; continuing with vector search (%s)",
+                type(exc).__name__,
+            )
+
+        if vector_error is not None and keyword_error is not None:
+            raise RetrievalError("Both vector and keyword retrieval failed") from vector_error
 
         fused = reciprocal_rank_fusion(
             vector_results,

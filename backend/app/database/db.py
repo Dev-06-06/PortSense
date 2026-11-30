@@ -3,8 +3,11 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING
+from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import OperationFailure
+
+from app.infrastructure.mongodb.indexes import ensure_phase3_market_indexes
+from app.rag.index_enforcement import ensure_rag_vector_index_async
 
 # Always load backend/.env even when the app is started from the repository root.
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
@@ -110,6 +113,28 @@ async def _ensure_holdings_user_ticker_partial_unique_index(holdings_collection)
             raise
 
 
+async def _ensure_rag_url_hash_unique_index(rag_collection) -> None:
+    """Ensure the RAG url_hash unique index allows documents without url_hash."""
+    desired_name = "url_hash_1"
+    existing_indexes = await rag_collection.index_information()
+    existing = existing_indexes.get(desired_name)
+    if existing is not None and not existing.get("sparse") and not existing.get("partialFilterExpression"):
+        await rag_collection.drop_index(desired_name)
+        logger.info("Dropped legacy non-sparse RAG index '%s'", desired_name)
+
+    try:
+        await rag_collection.create_index(
+            [("url_hash", ASCENDING)],
+            name=desired_name,
+            unique=True,
+            sparse=True,
+            background=True,
+        )
+    except OperationFailure as exc:
+        if getattr(exc, "code", None) not in {85, 86}:
+            raise
+
+
 async def ensure_indexes(client: AsyncIOMotorClient) -> None:
     db = get_database_from_client(client)
 
@@ -160,5 +185,75 @@ async def ensure_indexes(client: AsyncIOMotorClient) -> None:
         "updatedAt",
         expireAfterSeconds=2592000,
     )
+
+    ai_sessions_collection = db["ai_centre_sessions"]
+    ai_messages_collection = db["ai_centre_messages"]
+
+    await ai_sessions_collection.create_index(
+        [("session_id", ASCENDING)],
+        unique=True,
+        background=True,
+    )
+    await ai_sessions_collection.create_index(
+        [("user_id", ASCENDING), ("updated_at", DESCENDING)],
+        background=True,
+    )
+    await ai_messages_collection.create_index(
+        [("user_id", ASCENDING), ("session_id", ASCENDING), ("created_at", ASCENDING)],
+        background=True,
+    )
+
+    user_memory_collection = db["user_memory"]
+    await user_memory_collection.create_index(
+        [("user_id", ASCENDING)],
+        unique=True,
+        background=True,
+    )
+
+    rebalance_plans_collection = db["rebalance_plans"]
+    await rebalance_plans_collection.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING)],
+        background=True,
+    )
+
+    langgraph_checkpoints = db["langgraph_checkpoints"]
+    await langgraph_checkpoints.create_index(
+        [("thread_id", ASCENDING), ("checkpoint_ns", ASCENDING), ("checkpoint_id", DESCENDING)],
+        unique=True,
+        background=True,
+    )
+
+    revoked_tokens_collection = db["revoked_tokens"]
+    await revoked_tokens_collection.create_index(
+        [("jti", ASCENDING)],
+        unique=True,
+        background=True,
+    )
+    await revoked_tokens_collection.create_index(
+        "exp",
+        expireAfterSeconds=0,
+        background=True,
+    )
+
+    await ensure_phase3_market_indexes(db)
+
+    rag_db_name = (os.getenv("RAG_DB") or "portsense_rag").strip() or "portsense_rag"
+    rag_collection_name = (os.getenv("RAG_COLLECTION") or "rag_documents").strip() or "rag_documents"
+    rag_collection = client[rag_db_name][rag_collection_name]
+
+    await _ensure_rag_url_hash_unique_index(rag_collection)
+    await rag_collection.create_index(
+        [("source", ASCENDING), ("user_id", ASCENDING), ("created_at", DESCENDING)],
+        background=True,
+    )
+    await rag_collection.create_index(
+        [("doc_id", ASCENDING), ("user_id", ASCENDING)],
+        background=True,
+    )
+    try:
+        await ensure_rag_vector_index_async(rag_collection)
+    except Exception:
+        logger.exception("Atlas vector index enforcement failed for '%s.%s'", rag_db_name, rag_collection_name)
+        raise
 
     logger.info("Indexes ensured ✓")

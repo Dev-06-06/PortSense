@@ -1,129 +1,185 @@
-"""Text chunking helpers for PortSense RAG ingestion.
+"""Structure-aware text chunking helpers using langchain-text-splitters.
 
-This module only splits extracted document text into overlapping word chunks
-and attaches metadata. It intentionally does not perform embedding or MongoDB
-operations.
+This module splits extracted document text or page streams into overlapping
+chunks and attaches provenance metadata (doc_id, user_id, page, chunk_index,
+r2_key, page_image_r2_key). It intentionally does not perform embedding or
+MongoDB operations.
 """
 
 from __future__ import annotations
 
-import re
+from collections.abc import Iterable
 from datetime import datetime, timezone
+from typing import Any
+
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from app.rag.ticker_utils import normalize_ticker
 
 
 CHUNK_SIZE = 500
 OVERLAP = 50
+_SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
 
 
-def _split_paragraphs(text: str) -> list[str]:
-	"""Split text into non-empty paragraphs while preserving order."""
-
-	paragraphs = [paragraph.strip() for paragraph in re.split(r"\n\s*\n+", text)]
-	return [paragraph for paragraph in paragraphs if paragraph]
+def _word_length(text: str) -> int:
+	return len(text.split())
 
 
-def _split_words(text: str) -> list[str]:
-	"""Split text into approximate word tokens."""
-
-	return text.split()
-
-
-def _count_words(paragraphs: list[str]) -> int:
-	"""Count words across a list of paragraphs."""
-
-	return sum(len(_split_words(paragraph)) for paragraph in paragraphs)
-
-
-def _build_chunk(paragraphs: list[str]) -> str:
-	"""Reconstruct chunk text from paragraph strings."""
-
-	return "\n\n".join(paragraph.strip() for paragraph in paragraphs if paragraph).strip()
+def _build_splitter(
+	*,
+	chunk_size: int = CHUNK_SIZE,
+	chunk_overlap: int = OVERLAP,
+) -> RecursiveCharacterTextSplitter:
+	return RecursiveCharacterTextSplitter(
+		chunk_size=chunk_size,
+		chunk_overlap=chunk_overlap,
+		length_function=_word_length,
+		separators=_SEPARATORS,
+		keep_separator=False,
+	)
 
 
-def _flush_chunk(chunks: list[str], current_paragraphs: list[str]) -> None:
-	"""Append the current chunk if it contains any text."""
-
-	if current_paragraphs:
-		chunks.append(_build_chunk(current_paragraphs))
-		current_paragraphs.clear()
-
-
-def _split_long_paragraph(paragraph: str, chunks: list[str]) -> None:
-	"""Split a paragraph longer than the target size with overlap."""
-
-	words = _split_words(paragraph)
-	if not words:
-		return
-
-	start = 0
-	while start < len(words):
-		end = min(start + CHUNK_SIZE, len(words))
-		chunk_text = _build_chunk(words[start:end])
-		if chunk_text:
-			chunks.append(chunk_text)
-		if end >= len(words):
-			break
-		start = max(end - OVERLAP, start + 1)
+def _detect_section_heading(text: str) -> str | None:
+	"""Best-effort extraction of a short leading heading from a page or chunk."""
+	for line in text.splitlines():
+		cleaned = line.strip()
+		if not cleaned:
+			continue
+		if len(cleaned) <= 100 and not cleaned.endswith(".") and len(cleaned.split()) <= 12:
+			return cleaned
+		break
+	return None
 
 
 def chunk_text(
 	text: str,
 	doc_id: str,
-	ticker: str,
-	company: str,
+	ticker: str | None,
+	company: str | None,
 	doc_name: str,
 	document_type: str,
 	source: str,
 	user_id: str | None = None,
+	*,
+	r2_key: str | None = None,
+	page: int | None = None,
+	page_image_r2_key: str | None = None,
 ) -> list[dict]:
-	"""Split text into overlapping word chunks with metadata."""
+	"""Split text into overlapping structure-aware chunks with provenance metadata."""
 
 	if not text or not text.strip():
 		raise ValueError("text cannot be empty or whitespace only")
 
-	paragraphs = _split_paragraphs(text)
-	chunk_texts: list[str] = []
-	current_paragraphs: list[str] = []
-
-	for paragraph in paragraphs:
-		paragraph_words = _split_words(paragraph)
-		if not paragraph_words:
-			continue
-
-		if len(paragraph_words) > CHUNK_SIZE:
-			_flush_chunk(chunk_texts, current_paragraphs)
-			_split_long_paragraph(paragraph, chunk_texts)
-			continue
-
-		if current_paragraphs and _count_words(current_paragraphs) + len(paragraph_words) > CHUNK_SIZE:
-			_flush_chunk(chunk_texts, current_paragraphs)
-
-		current_paragraphs.append(paragraph)
-
-	_flush_chunk(chunk_texts, current_paragraphs)
+	splitter = _build_splitter()
+	chunk_texts = [c.strip() for c in splitter.split_text(text.strip()) if c and c.strip()]
+	if not chunk_texts:
+		chunk_texts = [text.strip()]
 
 	total_chunks = len(chunk_texts)
 	created_at = datetime.now(timezone.utc)
+	normalized_ticker = normalize_ticker(ticker) or None
+	normalized_company = str(company).strip() or None if company is not None else None
 	normalized_user_id = str(user_id).strip() if user_id is not None else None
 	uploaded_by = "admin" if source == "admin_doc" else normalized_user_id
 
 	chunks: list[dict] = []
 	for chunk_index, chunk in enumerate(chunk_texts):
-		chunks.append(
-			{
-				"text": chunk,
+		item: dict[str, Any] = {
+			"text": chunk,
+			"doc_id": doc_id,
+			"doc_name": doc_name,
+			"document_type": document_type,
+			"ticker": normalized_ticker,
+			"company": normalized_company,
+			"source": source,
+			"user_id": normalized_user_id,
+			"chunk_index": chunk_index,
+			"total_chunks": total_chunks,
+			"created_at": created_at,
+			"uploaded_by": uploaded_by,
+		}
+		if r2_key:
+			item["r2_key"] = r2_key
+		if page is not None:
+			item["page"] = int(page)
+		if page_image_r2_key:
+			item["page_image_r2_key"] = page_image_r2_key
+		section = _detect_section_heading(chunk)
+		if section:
+			item["section"] = section
+		chunks.append(item)
+
+	return chunks
+
+
+def chunk_pages(
+	pages: Iterable[dict[str, Any]],
+	*,
+	doc_id: str,
+	ticker: str | None,
+	company: str | None,
+	doc_name: str,
+	document_type: str,
+	source: str,
+	user_id: str | None = None,
+	r2_key: str | None = None,
+) -> list[dict]:
+	"""Chunk an iterable of parsed pages while preserving page, section, and R2 provenance."""
+
+	splitter = _build_splitter()
+	created_at = datetime.now(timezone.utc)
+	normalized_ticker = normalize_ticker(ticker) or None
+	normalized_company = str(company).strip() or None if company is not None else None
+	normalized_user_id = str(user_id).strip() if user_id is not None else None
+	uploaded_by = "admin" if source == "admin_doc" else normalized_user_id
+
+	raw_chunks: list[dict[str, Any]] = []
+	for page_entry in pages:
+		page_number = int(page_entry["page_number"])
+		page_text = str(page_entry.get("text") or "").strip()
+		page_image_r2_key = page_entry.get("page_image_r2_key")
+		has_images = bool(page_entry.get("has_images", False))
+		is_scanned = bool(page_entry.get("is_scanned", False))
+
+		if not page_text:
+			if page_image_r2_key:
+				page_text = f"[Visual/scanned content on page {page_number} of {doc_name}]"
+			else:
+				continue
+
+		page_section = _detect_section_heading(page_text)
+		split_pieces = [c.strip() for c in splitter.split_text(page_text) if c and c.strip()]
+		if not split_pieces:
+			split_pieces = [page_text]
+
+		for piece in split_pieces:
+			item: dict[str, Any] = {
+				"text": piece,
 				"doc_id": doc_id,
 				"doc_name": doc_name,
 				"document_type": document_type,
-				"ticker": ticker,
-				"company": company,
+				"ticker": normalized_ticker,
+				"company": normalized_company,
 				"source": source,
 				"user_id": normalized_user_id,
-				"chunk_index": chunk_index,
-				"total_chunks": total_chunks,
+				"page": page_number,
 				"created_at": created_at,
 				"uploaded_by": uploaded_by,
+				"has_images": has_images,
+				"is_scanned": is_scanned,
 			}
-		)
+			if r2_key:
+				item["r2_key"] = r2_key
+			if page_image_r2_key:
+				item["page_image_r2_key"] = page_image_r2_key
+			if page_section:
+				item["section"] = page_section
+			raw_chunks.append(item)
 
-	return chunks
+	total_chunks = len(raw_chunks)
+	for idx, item in enumerate(raw_chunks):
+		item["chunk_index"] = idx
+		item["total_chunks"] = total_chunks
+
+	return raw_chunks
