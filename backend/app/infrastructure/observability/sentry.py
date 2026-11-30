@@ -6,6 +6,8 @@ import logging
 
 import sentry_sdk
 from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.google_genai import GoogleGenAIIntegration
+from sentry_sdk.integrations.langchain import LangchainIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 
 from app.core.config import ObservabilitySettings, get_settings
@@ -36,6 +38,8 @@ def init_sentry(settings: ObservabilitySettings | None = None) -> bool:
         "integrations": [
             StarletteIntegration(),
             FastApiIntegration(),
+            GoogleGenAIIntegration(),
+            LangchainIntegration(),
         ],
     }
     default_options = getattr(getattr(sentry_sdk, "consts", None), "DEFAULT_OPTIONS", {})
