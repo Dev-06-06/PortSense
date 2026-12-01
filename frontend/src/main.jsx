@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import { Analytics } from "@vercel/analytics/react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import App from "./App.jsx";
 import AppErrorBoundary from "./components/AppErrorBoundary.jsx";
 import ServerWakeupGate from "./components/ServerWakeupGate.jsx";
@@ -20,6 +22,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           </AuthProvider>
         </ServerWakeupGate>
       </BrowserRouter>
+      <Analytics />
+      <SpeedInsights />
     </AppErrorBoundary>
   </React.StrictMode>,
 );
