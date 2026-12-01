@@ -52,7 +52,6 @@ UPLOAD_RATE_LIMIT_PATHS = frozenset(
 RATE_LIMIT_EXEMPT_PATHS = frozenset(
     {
         "/",
-        "/ping",
         "/health",
         "/api/health",
         "/openapi.json",

@@ -130,12 +130,6 @@ app.include_router(news_router, prefix="/api/news")
 app.include_router(tax_router, prefix="/api/tax")
 
 
-@app.get("/ping")
-async def ping():
-    """Return a minimal timestamp payload for uptime checks."""
-    return {"ok": True, "timestamp": datetime.now(timezone.utc).isoformat()}
-
-
 @app.get("/")
 async def read_root():
     """Return the root API status banner."""
