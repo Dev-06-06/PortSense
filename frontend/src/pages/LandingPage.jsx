@@ -19,9 +19,9 @@ const FEATURES = [
   },
   {
     icon: "📰",
-    title: "FinBERT Sentiment",
+    title: "AI News Sentiment",
     description:
-      "ProsusAI/finbert scores fresh GNews headlines per stock. Tier-based 2–7 day freshness window. No stale sentiment badges.",
+      "Gemini Flash classifies fresh Indian market headlines per stock with structured confidence scoring and noise filtering.",
   },
   {
     icon: "🔗",
@@ -64,7 +64,7 @@ const FEATURES = [
 const STATS = [
   { value: "13+", label: "Analytics Features" },
   { value: "3", label: "Asset Classes" },
-  { value: "AI", label: "Gemini + FinBERT" },
+  { value: "AI", label: "Multi-Agent + RAG" },
   { value: "Live", label: "NSE Market Data" },
 ];
 
@@ -82,7 +82,7 @@ const HOW_IT_WORKS = [
   {
     step: "03",
     title: "Act on AI insights",
-    desc: "Gemini rebalancing advice with rupee amounts and FinBERT sentiment on today's headlines guide your next move.",
+    desc: "AI rebalancing guidance and live headline sentiment help you evaluate concentration, risk, and next steps.",
   },
 ];
 
@@ -134,9 +134,9 @@ export default function LandingPage() {
           </h1>
 
           <p style={s.subheading}>
-            FinBERT sentiment analysis on live headlines. Gemini AI rebalancing
-            advice with rupee amounts. Beta, correlation, stress test — all in
-            one platform built for Indian retail investors.
+            AI sentiment analysis on live headlines. Multi-agent portfolio
+            intelligence grounded in your holdings and research docs. Beta,
+            correlation, stress test — all built for Indian retail investors.
           </p>
 
           {/* Stats */}
@@ -269,7 +269,7 @@ export default function LandingPage() {
                 points: [
                   "Live prices via yfinance",
                   "Beta and correlation analysis",
-                  "FinBERT sentiment per ticker",
+                  "AI news sentiment per ticker",
                   "LTCG/STCG tax classification",
                 ],
               },
@@ -340,10 +340,10 @@ export default function LandingPage() {
               { name: "FastAPI", role: "Backend API", color: "#10b981" },
               { name: "React + Vite", role: "Frontend", color: "#60a5fa" },
               { name: "MongoDB Atlas", role: "Database", color: "#22c55e" },
-              { name: "FinBERT", role: "NLP Sentiment", color: "#f97316" },
+              { name: "LangGraph", role: "Multi-Agent AI", color: "#f97316" },
               {
-                name: "Gemini 2.5 Flash",
-                role: "AI Advisor",
+                name: "Gemini Flash",
+                role: "AI & Sentiment",
                 color: "#a78bfa",
               },
               { name: "GNews API", role: "News Feed", color: "#f59e0b" },

@@ -754,7 +754,7 @@ const StockIntelDrawer = ({ ticker, isOpen, onClose }) => {
                             : "rgba(156,163,175,0.14)",
                     }}
                   >
-                    FinBERT: {String(sentiment.badge || "Neutral")}
+                    Sentiment: {String(sentiment.badge || "Neutral")}
                   </span>
 
                   <ul
