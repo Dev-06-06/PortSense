@@ -68,7 +68,6 @@ const inputStyle = {
   fontSize: "0.9rem",
   width: "100%",
   boxSizing: "border-box",
-  outline: "none",
 };
 
 const emptyUploadResult = {

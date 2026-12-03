@@ -207,7 +207,6 @@ const RegisterPage = () => {
                   boxSizing: "border-box",
                   fontFamily: "'DM Sans', sans-serif",
                   fontSize: "0.9rem",
-                  outline: "none",
                   transition: "border-color 0.2s",
                 }}
                 onFocus={(e) => (e.currentTarget.style.borderColor = "#f97316")}
@@ -248,7 +247,6 @@ const RegisterPage = () => {
                   boxSizing: "border-box",
                   fontFamily: "'DM Sans', sans-serif",
                   fontSize: "0.9rem",
-                  outline: "none",
                   transition: "border-color 0.2s",
                 }}
                 onFocus={(e) => (e.currentTarget.style.borderColor = "#f97316")}
@@ -290,7 +288,6 @@ const RegisterPage = () => {
                     boxSizing: "border-box",
                     fontFamily: "'DM Sans', sans-serif",
                     fontSize: "0.9rem",
-                    outline: "none",
                     transition: "border-color 0.2s",
                   }}
                   onFocus={(e) =>

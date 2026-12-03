@@ -39,50 +39,54 @@ const BottomNav = () => {
           left: 0;
           right: 0;
           bottom: 0;
+          z-index: 40;
           width: 100%;
           height: 64px;
-          background: #111827;
-          border-top: 1px solid rgba(255, 255, 255, 0.1);
+          background: var(--bg-surface);
+          border-top: 1px solid var(--border-subtle);
           display: grid;
           grid-template-columns: repeat(6, minmax(0, 1fr));
         }
 
         .bottom-nav-link {
-          color: #94a3b8;
+          color: var(--text-muted);
           text-decoration: none;
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 2px;
-          font-size: 9px;
-          line-height: 1;
+          gap: 3px;
+          font-size: 11px;
+          line-height: 1.1;
           font-weight: 600;
           min-width: 0;
-          padding: 0 2px;
+          padding: 4px 2px;
+          transition: color var(--transition-fast);
         }
 
-        .bottom-nav-link.active {
-          color: #f97316;
+        .bottom-nav-link:hover {
+          color: var(--text-primary);
+        }
+
+        .bottom-nav-link.active,
+        .bottom-nav-link[aria-current="page"] {
+          color: var(--accent);
         }
 
         .bottom-nav-icon {
-          font-size: 24px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           line-height: 1;
         }
 
         .bottom-nav-label {
-          white-space: normal;
-          overflow-wrap: anywhere;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
           text-align: center;
-          line-height: 1.05;
+          line-height: 1.1;
           max-width: 100%;
-        }
-
-        @media (max-width: 767px) {
-          .bottom-nav-link {
-            font-size: 8px;
-          }
         }
 
         @media (max-width: 360px) {
@@ -91,7 +95,8 @@ const BottomNav = () => {
           }
 
           .bottom-nav-link {
-            gap: 1px;
+            font-size: 10px;
+            gap: 2px;
           }
         }
       `}</style>
@@ -104,6 +109,7 @@ const BottomNav = () => {
             <Link
               key={tab.path}
               to={tab.path}
+              aria-current={active ? "page" : undefined}
               className={`bottom-nav-link ${active ? "active" : ""}`}
               onMouseEnter={() => prefetchRoute(tab.path)}
               onFocus={() => prefetchRoute(tab.path)}

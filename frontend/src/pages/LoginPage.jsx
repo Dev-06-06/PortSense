@@ -56,8 +56,6 @@ const LoginPage = () => {
         fontFamily: "'DM Sans', sans-serif",
       }}
     >
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800;900&display=swap');`}</style>
-
       <div
         style={{
           width: "100%",
@@ -207,7 +205,6 @@ const LoginPage = () => {
                   boxSizing: "border-box",
                   fontFamily: "'DM Sans', sans-serif",
                   fontSize: "0.9rem",
-                  outline: "none",
                 }}
               />
             </div>
@@ -266,7 +263,6 @@ const LoginPage = () => {
                     boxSizing: "border-box",
                     fontFamily: "'DM Sans', sans-serif",
                     fontSize: "0.9rem",
-                    outline: "none",
                   }}
                 />
 

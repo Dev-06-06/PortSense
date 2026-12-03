@@ -90,7 +90,6 @@ export default function ResetPasswordPage() {
       style={{ fontFamily: "'DM Sans', sans-serif" }}
     >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800;900&display=swap');
         .score-num { font-family: 'Barlow Condensed', sans-serif; }
       `}</style>
 

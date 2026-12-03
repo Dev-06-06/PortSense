@@ -1,62 +1,64 @@
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 
 const TopNav = () => {
-  const navigate = useNavigate();
   const { user } = useAuth();
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 50,
-        height: "3rem",
-        backgroundColor: "#0d1117",
-        borderBottom: "1px solid rgba(255,255,255,0.07)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "0 1.25rem",
-      }}
-    >
-      {/* Logo */}
-      <span
-        onClick={() => navigate("/")}
-        style={{
-          fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-          fontSize: "1.3rem",
-          fontWeight: 900,
-          letterSpacing: "0.08em",
-          cursor: "pointer",
-          userSelect: "none",
-          lineHeight: 1,
-        }}
-      >
-        <span style={{ color: "#ffffff" }}>PORT</span>
-        <span style={{ color: "#f97316" }}>SENSE</span>
-      </span>
+    <>
+      <style>{`
+        .top-nav {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          z-index: 50;
+          height: 3rem;
+          background-color: var(--bg-canvas);
+          border-bottom: 1px solid var(--border-subtle);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 0 1.25rem;
+        }
+        .top-nav-logo {
+          font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
+          font-size: 1.3rem;
+          font-weight: 900;
+          letter-spacing: 0.08em;
+          text-decoration: none;
+          user-select: none;
+          line-height: 1;
+          border-radius: 4px;
+        }
+        .top-nav-login {
+          font-size: 0.82rem;
+          font-weight: 700;
+          color: var(--text-muted);
+          text-decoration: none;
+          letter-spacing: 0.05em;
+          padding: 0.35rem 0.6rem;
+          border-radius: 6px;
+          transition: color var(--transition-fast);
+        }
+        .top-nav-login:hover,
+        .top-nav-login:focus-visible {
+          color: var(--accent);
+        }
+      `}</style>
+      <header className="top-nav">
+        <Link to="/" className="top-nav-logo" aria-label="PortSense home">
+          <span style={{ color: "#ffffff" }}>PORT</span>
+          <span style={{ color: "var(--accent)" }}>SENSE</span>
+        </Link>
 
-      {/* Right side — show Login only if not logged in */}
-      {!user && (
-        <span
-          onClick={() => navigate("/login")}
-          style={{
-            fontSize: "0.82rem",
-            fontWeight: 700,
-            color: "#94a3b8",
-            cursor: "pointer",
-            letterSpacing: "0.05em",
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = "#f97316")}
-          onMouseLeave={(e) => (e.currentTarget.style.color = "#94a3b8")}
-        >
-          Login
-        </span>
-      )}
-    </div>
+        {!user && (
+          <Link to="/login" className="top-nav-login">
+            Login
+          </Link>
+        )}
+      </header>
+    </>
   );
 };
 

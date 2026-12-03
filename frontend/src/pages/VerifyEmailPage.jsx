@@ -119,7 +119,6 @@ export default function VerifyEmailPage() {
       }}
     >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800;900&display=swap');
         .otp-input {
           width: 48px;
           height: 56px;

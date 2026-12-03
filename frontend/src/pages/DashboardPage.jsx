@@ -50,13 +50,12 @@ const buttonBaseStyle = {
 };
 
 const inputStyle = {
-  backgroundColor: "#0f172a",
-  border: "1px solid rgba(255,255,255,0.18)",
-  borderRadius: "0.75rem",
-  color: "#f8fafc",
+  backgroundColor: "var(--bg-elevated)",
+  border: "1px solid var(--border-default)",
+  borderRadius: "var(--radius-control)",
+  color: "var(--text-primary)",
   padding: "0.55rem 0.85rem",
   fontSize: "13px",
-  outline: "none",
   width: "100%",
   boxSizing: "border-box",
 };
