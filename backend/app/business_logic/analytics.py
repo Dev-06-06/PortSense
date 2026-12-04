@@ -793,6 +793,12 @@ async def get_benchmark_comparison(holdings: list) -> dict:
         if portfolio_values.empty:
             return {}
 
+        # Normalize both indexes to tz-naive midnight dates so ^NSEI and NSE stocks always intersect cleanly.
+        portfolio_values.index = pd.to_datetime(portfolio_values.index).tz_localize(None).normalize()
+        nifty_close.index = pd.to_datetime(nifty_close.index).tz_localize(None).normalize()
+        portfolio_values = portfolio_values[~portfolio_values.index.duplicated(keep="last")]
+        nifty_close = nifty_close[~nifty_close.index.duplicated(keep="last")]
+
         common_index = portfolio_values.index.intersection(nifty_close.index)
         if len(common_index) < 2:
             return {}
