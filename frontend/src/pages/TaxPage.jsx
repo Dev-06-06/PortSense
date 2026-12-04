@@ -1,19 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../hooks/useAuth";
 import api from "../axios/api";
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
-  color: "#e5e7eb",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "2rem 1rem 2rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1.25rem 1rem 2rem",
 };
 
 const containerStyle = {
   width: "100%",
-  maxWidth: "72rem",
+  maxWidth: "80rem",
   margin: "0 auto",
   display: "grid",
   gap: "1rem",
@@ -21,14 +19,16 @@ const containerStyle = {
 
 const cardStyle = {
   borderRadius: "1rem",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  backdropFilter: "blur(8px)",
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
 };
 
 const numberStyle = {
-  fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-  letterSpacing: "0.02em",
+  fontFamily: "'JetBrains Mono', monospace",
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "-0.02em",
 };
 
 const FILTERS = ["All", "LTCG", "STCG", "FD Interest"];
@@ -101,12 +101,11 @@ const toneForSignedValue = (value) =>
   (Number(value) || 0) >= 0 ? "#22c55e" : "#ef4444";
 
 const TaxPage = () => {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
+  const [showAllTax, setShowAllTax] = useState(false);
 
   useEffect(() => {
     document.title = "Tax & Inflation-Adjusted Returns | PortSense";
@@ -317,58 +316,36 @@ const TaxPage = () => {
             gap: "0.75rem",
           }}
         >
-          <div style={{ display: "grid", gap: "0.5rem" }}>
+          <div style={{ display: "grid", gap: "0.45rem" }}>
             <h1
               style={{
                 margin: 0,
-                fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-                fontSize: "22px",
-                fontWeight: 700,
-                color: "#ffffff",
-                letterSpacing: "0.02em",
+                fontSize: "1.45rem",
+                fontWeight: 600,
+                color: "#f8fafc",
+                letterSpacing: "-0.02em",
               }}
             >
               Tax &amp; Inflation-Adjusted Returns
             </h1>
             <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}>
-              Estimated tax liability and inflation-adjusted returns
+              Estimated FY tax liability, ₹1.25L LTCG exemption tracking, and real inflation-adjusted returns.
             </p>
             <div
               style={{
                 width: "fit-content",
-                background: "rgba(245,158,11,0.1)",
-                color: "#f59e0b",
-                borderRadius: 20,
-                padding: "4px 12px",
+                background: "rgba(251,191,36,0.1)",
+                border: "1px solid rgba(251,191,36,0.22)",
+                color: "#fcd34d",
+                borderRadius: 999,
+                padding: "3px 11px",
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 500,
               }}
             >
               ⚠ Indicative only — consult a tax advisor
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              navigate("/", { replace: true });
-            }}
-            style={{
-              backgroundColor: "rgba(239,68,68,0.1)",
-              border: "1px solid rgba(239,68,68,0.3)",
-              color: "#f87171",
-              borderRadius: "20px",
-              padding: "5px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              flexShrink: 0,
-              alignSelf: "flex-start",
-              fontFamily: "inherit",
-            }}
-          >
-            Sign Out
-          </button>
         </header>
 
         {loading ? (
@@ -378,108 +355,118 @@ const TaxPage = () => {
             </p>
           </section>
         ) : error ? (
-          <section style={{ ...cardStyle, padding: "1rem" }}>
+          <section
+            role="alert"
+            style={{
+              ...cardStyle,
+              padding: "1rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+            }}
+          >
             <p style={{ margin: 0, color: "#fca5a5" }}>{error}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="ps-btn-primary"
+              style={{ padding: "0.4rem 0.9rem", fontSize: "0.8rem" }}
+            >
+              Retry
+            </button>
           </section>
         ) : (
           <>
-            <section className="tax-summary-grid">
-              <article style={{ ...cardStyle, padding: "0.9rem" }}>
-                <p style={{ margin: 0, fontSize: "0.75rem", color: "#94a3b8" }}>
+            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <article style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
                   Total Gain
                 </p>
                 <p
                   style={{
                     ...numberStyle,
-                    margin: "0.25rem 0 0",
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: toneForSignedValue(summary.totalAbsoluteGain),
+                    margin: "8px 0 0",
+                    fontSize: "22px",
+                    fontWeight: 600,
+                    color: (Number(summary.totalAbsoluteGain) || 0) >= 0 ? "#6ee7b7" : "#fb7185",
                   }}
                 >
                   {formatCurrency(summary.totalAbsoluteGain)}
                 </p>
+                <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#94a3b8" }}>
+                  Across all holdings
+                </p>
               </article>
 
-              <article style={{ ...cardStyle, padding: "0.9rem" }}>
-                <p style={{ margin: 0, fontSize: "0.75rem", color: "#94a3b8" }}>
+              <article style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
                   Estimated Tax
                 </p>
                 <p
                   style={{
                     ...numberStyle,
-                    margin: "0.25rem 0 0",
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: totalEstimatedTax > 0 ? "#f97316" : "#fb7185",
+                    margin: "8px 0 0",
+                    fontSize: "22px",
+                    fontWeight: 600,
+                    color: totalEstimatedTax > 0 ? "#fdba74" : "#6ee7b7",
                   }}
                 >
                   {formatCurrency(summary.totalEstimatedTax)}
                 </p>
-                {showLTCGExemptionBanner && (
-                  <p
-                    style={{
-                      margin: "0.45rem 0 0",
-                      padding: "0.5rem 0.6rem",
-                      borderRadius: "0.5rem",
-                      border: "1px solid rgba(34, 197, 94, 0.28)",
-                      background: "rgba(34, 197, 94, 0.1)",
-                      color: "#86efac",
-                      fontSize: "0.74rem",
-                      lineHeight: 1.45,
-                    }}
-                  >
-                    Your total LTCG gains of {formatCurrency(totalLTCGGain, 0)}{" "}
-                    are within the ₹1.25L annual exemption limit. No LTCG tax is
-                    owed.
-                  </p>
-                )}
+                <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#94a3b8" }}>
+                  {showLTCGExemptionBanner
+                    ? "Within ₹1.25L LTCG limit"
+                    : "Indicative FY liability"}
+                </p>
               </article>
 
-              <article style={{ ...cardStyle, padding: "0.9rem" }}>
-                <p style={{ margin: 0, fontSize: "0.75rem", color: "#94a3b8" }}>
+              <article style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
                   Net After Tax
                 </p>
                 <p
                   style={{
                     ...numberStyle,
-                    margin: "0.25rem 0 0",
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: toneForSignedValue(summary.netAfterTax),
+                    margin: "8px 0 0",
+                    fontSize: "22px",
+                    fontWeight: 600,
+                    color: (Number(summary.netAfterTax) || 0) >= 0 ? "#6ee7b7" : "#fb7185",
                   }}
                 >
                   {formatCurrency(summary.netAfterTax)}
                 </p>
+                <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#94a3b8" }}>
+                  Post-tax net gain
+                </p>
               </article>
 
-              <article
-                style={{
-                  ...cardStyle,
-                  padding: "0.9rem",
-                  display: "grid",
-                  gap: "0.45rem",
-                }}
-              >
-                <p style={{ margin: 0, fontSize: "0.75rem", color: "#94a3b8" }}>
+              <article style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
                   LTCG Exemption Used
                 </p>
                 <p
                   style={{
-                    margin: 0,
+                    ...numberStyle,
+                    margin: "8px 0 0",
                     color: "#f8fafc",
-                    fontWeight: 700,
-                    fontSize: "0.85rem",
+                    fontWeight: 600,
+                    fontSize: "15px",
                   }}
                 >
-                  {formatCurrency(exemptionUsed, 0)} / ₹1,25,000
+                  {formatCurrency(exemptionUsed, 0)}{" "}
+                  <span style={{ color: "#94a3b8", fontSize: "12px", fontWeight: 400 }}>
+                    / ₹1,25,000
+                  </span>
                 </p>
                 <div
                   style={{
+                    marginTop: "10px",
                     width: "100%",
-                    height: "8px",
+                    height: "7px",
                     borderRadius: "999px",
-                    background: "rgba(100, 116, 139, 0.35)",
+                    background: "rgba(255, 255, 255, 0.06)",
                     overflow: "hidden",
                   }}
                 >
@@ -487,6 +474,7 @@ const TaxPage = () => {
                     style={{
                       width: `${exemptionProgress}%`,
                       height: "100%",
+                      borderRadius: "999px",
                       background: "linear-gradient(90deg, #f59e0b, #fb923c)",
                     }}
                   />
@@ -626,11 +614,11 @@ const TaxPage = () => {
                 <div
                   style={{
                     display: "inline-flex",
-                    gap: "0.35rem",
-                    padding: "0.2rem",
-                    borderRadius: "999px",
-                    border: "1px solid rgba(255, 255, 255, 0.12)",
-                    background: "rgba(15, 23, 42, 0.7)",
+                    gap: "2px",
+                    padding: "3px",
+                    borderRadius: "10px",
+                    border: "1px solid rgba(255, 255, 255, 0.1)",
+                    background: "rgba(0, 0, 0, 0.3)",
                   }}
                 >
                   {FILTERS.map((filter) => {
@@ -639,16 +627,24 @@ const TaxPage = () => {
                       <button
                         key={filter}
                         type="button"
-                        onClick={() => setActiveFilter(filter)}
+                        onClick={() => {
+                          setActiveFilter(filter);
+                          setShowAllTax(false);
+                        }}
                         style={{
-                          border: "none",
-                          borderRadius: "999px",
-                          padding: "0.35rem 0.7rem",
+                          border: active
+                            ? "1px solid rgba(251, 146, 60, 0.4)"
+                            : "1px solid transparent",
+                          borderRadius: "7px",
+                          padding: "0.35rem 0.75rem",
                           fontSize: "0.75rem",
                           cursor: "pointer",
-                          fontWeight: 700,
-                          color: active ? "#ffffff" : "#94a3b8",
-                          background: active ? "#f97316" : "transparent",
+                          fontWeight: 500,
+                          fontFamily: "inherit",
+                          color: active ? "#fdba74" : "#94a3b8",
+                          background: active
+                            ? "rgba(251, 146, 60, 0.16)"
+                            : "transparent",
                         }}
                       >
                         {filter}
@@ -683,7 +679,10 @@ const TaxPage = () => {
                         </td>
                       </tr>
                     ) : (
-                      filteredHoldings.map((item) => {
+                      (showAllTax
+                        ? filteredHoldings
+                        : filteredHoldings.slice(0, 6)
+                      ).map((item) => {
                         const nominalReturn =
                           Number(item?.nominalReturnPct) || 0;
                         const realReturn = Number(item?.realReturnPct) || 0;
@@ -777,16 +776,16 @@ const TaxPage = () => {
                                   </span>
                                 )}
                                 <span
-                                  style={{ color: "#f8fafc", fontWeight: 700 }}
+                                  style={{ ...numberStyle, color: "#f8fafc", fontWeight: 600 }}
                                 >
-                                  {(item?.displayName || item?.ticker || "-")
-                                    .length > 30
-                                    ? (
-                                        item?.displayName ||
-                                        item?.ticker ||
-                                        "-"
-                                      ).substring(0, 30) + "..."
-                                    : item?.displayName || item?.ticker || "-"}
+                                  {(() => {
+                                    const label = String(
+                                      item?.displayName || item?.ticker || "-",
+                                    ).replace(/\.NS$/i, "");
+                                    return label.length > 30
+                                      ? label.substring(0, 30) + "..."
+                                      : label;
+                                  })()}
                                 </span>
                               </div>
                             </td>
@@ -905,6 +904,29 @@ const TaxPage = () => {
                     )}
                   </tbody>
                 </table>
+                {filteredHoldings.length > 6 && (
+                  <div style={{ display: "flex", justifyContent: "center", paddingTop: "0.85rem" }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTax((v) => !v)}
+                      style={{
+                        background: "rgba(255,255,255,0.05)",
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        color: "#e2e8f0",
+                        borderRadius: "999px",
+                        padding: "5px 16px",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {showAllTax
+                        ? "Show less ↑"
+                        : `Show all ${filteredHoldings.length} holdings ↓`}
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../axios/api";
 
@@ -39,8 +40,7 @@ export default function ResetPasswordPage() {
       setError(
         err?.response?.data?.detail ||
           err?.response?.data?.message ||
-          err.message ||
-          "Failed to send OTP",
+          "Failed to send OTP. Please try again.",
       );
     } finally {
       setSubmitting(false);
@@ -76,8 +76,7 @@ export default function ResetPasswordPage() {
       setError(
         err?.response?.data?.detail ||
           err?.response?.data?.message ||
-          err.message ||
-          "Unable to reset password",
+          "Unable to reset password. Please try again.",
       );
     } finally {
       setSubmitting(false);
@@ -86,15 +85,15 @@ export default function ResetPasswordPage() {
 
   return (
     <main
-      className="min-h-screen bg-[#0d1117] px-4 py-10 text-white"
-      style={{ fontFamily: "'DM Sans', sans-serif" }}
+      className="min-h-screen px-4 py-10 text-slate-100"
+      style={{ fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif" }}
     >
       <style>{`
-        .score-num { font-family: 'Barlow Condensed', sans-serif; }
+        .score-num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
       `}</style>
 
       <div className="mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-md items-center">
-        <section className="w-full rounded-2xl border border-white/8 bg-slate-900/60 p-6 shadow-2xl shadow-black/30">
+        <section className="w-full rounded-2xl border border-white/12 bg-white/[0.035] p-6 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="mb-6 flex justify-center">
             <button
               onClick={() => navigate("/")}
@@ -151,13 +150,13 @@ export default function ResetPasswordPage() {
           </div>
 
           {error && (
-            <div className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            <div role="alert" className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-sm text-red-300">
               {error}
             </div>
           )}
 
           {success && (
-            <div className="mb-4 rounded-xl border border-green-500/35 bg-green-500/10 px-3 py-2 text-sm text-green-300">
+            <div role="status" className="mb-4 rounded-xl border border-green-500/35 bg-green-500/10 px-3 py-2 text-sm text-green-300">
               {success}
             </div>
           )}
@@ -293,43 +292,13 @@ export default function ResetPasswordPage() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition-colors"
-                    style={{ color: "inherit" }}
-                    onMouseEnter={(e) => (e.target.style.color = "#f97316")}
-                    onMouseLeave={(e) => (e.target.style.color = "#94a3b8")}
-                    tabIndex={-1}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-400 transition-colors hover:text-orange-400"
                   >
                     {showPassword ? (
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
+                      <EyeOff size={18} aria-hidden="true" />
                     ) : (
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
+                      <Eye size={18} aria-hidden="true" />
                     )}
                   </button>
                 </div>

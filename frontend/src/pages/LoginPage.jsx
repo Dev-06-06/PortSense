@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import api from "../axios/api";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
@@ -49,23 +50,25 @@ const LoginPage = () => {
     <div
       style={{
         minHeight: "100vh",
-        backgroundColor: "#0d1117",
+        background: "transparent",
         display: "grid",
         placeItems: "center",
         padding: "1.5rem",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
       }}
     >
       <div
         style={{
           width: "100%",
           maxWidth: "26rem",
-          backgroundColor: "#111827",
-          border: "1px solid rgba(255,255,255,0.1)",
+          backgroundColor: "rgba(255,255,255,0.035)",
+          backdropFilter: "blur(18px)",
+          WebkitBackdropFilter: "blur(18px)",
+          border: "1px solid rgba(255,255,255,0.12)",
           borderRadius: "1.25rem",
           padding: "2rem",
-          color: "#fff",
-          boxShadow: "0 25px 50px rgba(0,0,0,0.5)",
+          color: "#f8fafc",
+          boxShadow: "0 25px 50px rgba(0,0,0,0.45)",
         }}
       >
         {/* Logo button */}
@@ -148,7 +151,7 @@ const LoginPage = () => {
             style={{
               margin: "0.25rem 0 0",
               fontSize: "0.85rem",
-              color: "#64748b",
+              color: "#94a3b8",
             }}
           >
             Continue tracking your portfolio.
@@ -157,6 +160,7 @@ const LoginPage = () => {
 
         {error && (
           <div
+            role="alert"
             style={{
               marginBottom: "1rem",
               padding: "0.65rem 0.9rem",
@@ -176,6 +180,7 @@ const LoginPage = () => {
             {/* Email */}
             <div>
               <label
+                htmlFor="login-email"
                 style={{
                   display: "block",
                   marginBottom: "0.4rem",
@@ -189,6 +194,7 @@ const LoginPage = () => {
                 Email
               </label>
               <input
+                id="login-email"
                 type="email"
                 placeholder="you@example.com"
                 value={email}
@@ -220,6 +226,7 @@ const LoginPage = () => {
                 }}
               >
                 <label
+                  htmlFor="login-password"
                   style={{
                     fontSize: "0.7rem",
                     fontWeight: 700,
@@ -236,7 +243,7 @@ const LoginPage = () => {
                   onMouseLeave={() => setForgotHover(false)}
                   style={{
                     fontSize: "0.75rem",
-                    color: forgotHover ? "#f97316" : "#64748b",
+                    color: forgotHover ? "#f97316" : "#94a3b8",
                     textDecoration: "none",
                   }}
                 >
@@ -246,6 +253,7 @@ const LoginPage = () => {
 
               <div style={{ position: "relative" }}>
                 <input
+                  id="login-password"
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
                   value={password}
@@ -274,73 +282,24 @@ const LoginPage = () => {
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   style={{
                     position: "absolute",
-                    right: "0.75rem",
+                    right: "0.25rem",
                     top: "50%",
                     transform: "translateY(-50%)",
                     background: "none",
                     border: "none",
-                    padding: 0,
+                    minWidth: "44px",
+                    minHeight: "44px",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     cursor: "pointer",
+                    color: eyeHover ? "#f97316" : "#94a3b8",
                   }}
                 >
                   {showPassword ? (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
-                        stroke={eyeHover ? "#f97316" : "#64748b"}
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
-                        stroke={eyeHover ? "#f97316" : "#64748b"}
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <line
-                        x1="1"
-                        y1="1"
-                        x2="23"
-                        y2="23"
-                        stroke={eyeHover ? "#f97316" : "#64748b"}
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
+                    <EyeOff size={18} aria-hidden="true" />
                   ) : (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"
-                        stroke={eyeHover ? "#f97316" : "#64748b"}
-                        strokeWidth="1.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="3"
-                        fill={eyeHover ? "#f97316" : "#64748b"}
-                      />
-                    </svg>
+                    <Eye size={18} aria-hidden="true" />
                   )}
                 </button>
               </div>

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
-  Line,
-  LineChart,
   Legend,
   Pie,
   PieChart,
@@ -15,8 +15,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../hooks/useAuth";
 import api from "../axios/api";
 
 const SLICE_COLORS = [
@@ -31,11 +29,10 @@ const SLICE_COLORS = [
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
-  color: "#e5e7eb",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "2rem 1rem 2rem",
-  paddingTop: "2rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1.25rem 1rem 2rem",
 };
 
 const containerStyle = {
@@ -49,36 +46,39 @@ const containerStyle = {
 const cardStyle = {
   borderRadius: "1rem",
   border: "1px solid rgba(255, 255, 255, 0.1)",
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  backdropFilter: "blur(8px)",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
   padding: "1.25rem",
 };
 
 const sectionTitleStyle = {
   margin: "0 0 0.75rem",
-  fontSize: "1.1rem",
-  fontWeight: 700,
+  fontSize: "1.05rem",
+  fontWeight: 600,
   color: "#f8fafc",
+  letterSpacing: "-0.01em",
 };
 
 const labelStyle = {
   margin: 0,
-  fontSize: "0.8rem",
+  fontSize: "0.78rem",
   color: "#94a3b8",
   marginBottom: "0.25rem",
 };
 
 const numberStyle = {
-  fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-  letterSpacing: "0.02em",
+  fontFamily: "'JetBrains Mono', monospace",
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "-0.02em",
 };
 
 const bigNumberStyle = {
   ...numberStyle,
-  fontSize: "2.2rem",
-  fontWeight: 700,
+  fontSize: "2rem",
+  fontWeight: 600,
   margin: "0 0 0.15rem",
-  color: "#f97316",
+  color: "#fb923c",
 };
 
 const tableStyle = {
@@ -114,14 +114,11 @@ const formatPercent = (value) => {
 };
 
 const AnalyticsPage = () => {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
   const ANALYTICS_TABS = [
     "Overview",
     "Beta / Diversification",
     "Benchmark",
     "Risk",
-    "Correlation",
   ];
 
   // STATE
@@ -145,6 +142,7 @@ const AnalyticsPage = () => {
   const [loadingRisk, setLoadingRisk] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState("Overview");
+  const [showAllBeta, setShowAllBeta] = useState(false);
   const [corrMatrixData, setCorrMatrixData] = useState({
     tickers: [],
     matrix: [],
@@ -429,9 +427,6 @@ const AnalyticsPage = () => {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "Correlation" && !corrFetched) {
-      fetchCorrelation();
-    }
     if (activeTab === "Risk" && !stressAnalysed && !loadingStress) {
       onAnalyseStress();
     }
@@ -484,66 +479,165 @@ const AnalyticsPage = () => {
               Track allocation, benchmark performance, and portfolio risk.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              navigate("/", { replace: true });
-            }}
-            style={{
-              backgroundColor: "rgba(239,68,68,0.1)",
-              border: "1px solid rgba(239,68,68,0.3)",
-              color: "#f87171",
-              borderRadius: "20px",
-              padding: "5px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              flexShrink: 0,
-              fontFamily: "inherit",
-            }}
-          >
-            Sign Out
-          </button>
         </div>
+
+        {/* 4-Card Analytics KPI Summary Strip */}
+        {(() => {
+          const portBeta = beta?.portfolioBeta != null ? Number(beta.portfolioBeta) : null;
+          const divScore = diversification?.score != null ? Number(diversification.score) : null;
+          let alphaPct = null;
+          if (benchmark?.timeSeries?.length >= 2) {
+            const firstPt = benchmark.timeSeries[0];
+            const lastPt = benchmark.timeSeries[benchmark.timeSeries.length - 1];
+            const p0 = Number(firstPt?.portfolio);
+            const p1 = Number(lastPt?.portfolio);
+            const n0 = Number(firstPt?.nifty);
+            const n1 = Number(lastPt?.nifty);
+            if (p0 > 0 && n0 > 0 && Number.isFinite(p1) && Number.isFinite(n1)) {
+              alphaPct = ((p1 - p0) / p0) * 100 - ((n1 - n0) / n0) * 100;
+            }
+          }
+          const topSector =
+            Array.isArray(sectors) && sectors.length > 0
+              ? [...sectors].sort((a, b) => Number(b.weight || b.percentage || 0) - Number(a.weight || a.percentage || 0))[0]
+              : null;
+
+          return (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
+                  Portfolio Beta
+                </p>
+                <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ ...numberStyle, fontSize: 22, fontWeight: 600, color: "#f8fafc" }}>
+                    {portBeta != null ? portBeta.toFixed(2) : "—"}
+                  </span>
+                  {portBeta != null && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        backgroundColor: portBeta <= 1 ? "rgba(110,231,183,0.12)" : "rgba(251,146,60,0.14)",
+                        color: portBeta <= 1 ? "#6ee7b7" : "#fdba74",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {portBeta < 0.9 ? "Defensive" : portBeta <= 1.1 ? "Market-Neutral" : "Aggressive"}
+                    </span>
+                  )}
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: 12, color: "#94a3b8" }}>
+                  vs Nifty 50 (1.00 baseline)
+                </p>
+              </div>
+
+              <div style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
+                  Diversification
+                </p>
+                <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", gap: 6 }}>
+                  <span style={{ ...numberStyle, fontSize: 22, fontWeight: 600, color: "#f8fafc" }}>
+                    {divScore != null ? divScore.toFixed(1) : "—"}
+                  </span>
+                  <span style={{ ...numberStyle, fontSize: 12, color: "#94a3b8" }}>/ 10</span>
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: 12, color: "#94a3b8" }}>
+                  {divScore == null
+                    ? "Spread across sectors"
+                    : divScore >= 7
+                      ? "Well-diversified mix"
+                      : "Moderate concentration"}
+                </p>
+              </div>
+
+              <div style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
+                  Nifty 50 Alpha
+                </p>
+                <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span
+                    style={{
+                      ...numberStyle,
+                      fontSize: 22,
+                      fontWeight: 600,
+                      color: alphaPct == null ? "#f8fafc" : alphaPct >= 0 ? "#6ee7b7" : "#fb7185",
+                    }}
+                  >
+                    {alphaPct == null ? "—" : `${alphaPct >= 0 ? "+" : ""}${alphaPct.toFixed(1)}%`}
+                  </span>
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: 12, color: "#94a3b8" }}>
+                  Relative to Nifty 50 index
+                </p>
+              </div>
+
+              <div style={{ ...cardStyle, padding: "1rem 1.1rem" }}>
+                <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "#94a3b8", fontWeight: 500 }}>
+                  Top Sector
+                </p>
+                <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontSize: 16, fontWeight: 600, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {topSector ? topSector.sector || topSector.name || "—" : "—"}
+                  </span>
+                  {topSector && (
+                    <span style={{ ...numberStyle, fontSize: 13, fontWeight: 600, color: "#fdba74" }}>
+                      {Number(topSector.weight ?? topSector.percentage ?? 0).toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+                <p style={{ margin: "6px 0 0", fontSize: 12, color: "#94a3b8" }}>
+                  Largest sector exposure
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         <div
           className="analytics-tab-bar"
           style={{
-            position: "sticky",
-            top: 0,
-            zIndex: 10,
-            background: "#0d1117",
-            borderBottom: "1px solid #1e293b",
+            borderRadius: "14px",
+            border: "1px solid rgba(255,255,255,0.1)",
+            background: "rgba(255,255,255,0.03)",
+            backdropFilter: "blur(14px)",
+            WebkitBackdropFilter: "blur(14px)",
             display: "flex",
-            gap: "8px",
-            padding: "10px 16px",
+            gap: "6px",
+            padding: "6px",
             overflowX: "auto",
             WebkitOverflowScrolling: "touch",
             scrollbarWidth: "none",
             msOverflowStyle: "none",
           }}
         >
-          {ANALYTICS_TABS.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveTab(tab)}
-              style={{
-                background: activeTab === tab ? "#f97316" : "#1e293b",
-                color: activeTab === tab ? "white" : "#94a3b8",
-                borderRadius: "20px",
-                padding: "6px 18px",
-                fontSize: "13px",
-                fontWeight: 600,
-                border: "none",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {tab}
-            </button>
-          ))}
+          {ANALYTICS_TABS.map((tab) => {
+            const isActive = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                style={{
+                  background: isActive ? "rgba(251,146,60,0.16)" : "transparent",
+                  color: isActive ? "#fdba74" : "#94a3b8",
+                  border: isActive
+                    ? "1px solid rgba(251,146,60,0.4)"
+                    : "1px solid transparent",
+                  borderRadius: "10px",
+                  padding: "7px 16px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  fontFamily: "inherit",
+                  transition: "all 0.15s",
+                }}
+              >
+                {tab}
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ paddingTop: "1rem" }}>
@@ -595,15 +689,25 @@ const AnalyticsPage = () => {
                       </p>
                     </div>
                   ) : error ? (
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#f87171",
-                        fontSize: "0.88rem",
-                      }}
-                    >
-                      {error}
-                    </p>
+                    <div role="alert" style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                      <p
+                        style={{
+                          margin: 0,
+                          color: "#f87171",
+                          fontSize: "0.88rem",
+                        }}
+                      >
+                        {error}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => window.location.reload()}
+                        className="ps-btn-primary"
+                        style={{ padding: "0.35rem 0.85rem", fontSize: "0.78rem" }}
+                      >
+                        Retry
+                      </button>
+                    </div>
                   ) : sectors.length === 0 ? (
                     <div style={{ textAlign: "center", padding: "2rem 0" }}>
                       <p
@@ -618,52 +722,76 @@ const AnalyticsPage = () => {
                     </div>
                   ) : (
                     <>
-                      {/* Pie Chart */}
-                      <div
-                        style={{
-                          marginBottom: "1rem",
-                        }}
-                      >
-                        <ResponsiveContainer width="100%" height={320}>
-                          <PieChart>
-                            <Pie
-                              data={sectors.map((s) => ({
-                                name: s.name || s.sector,
-                                value: Number(s.weight || s.percentage || 0),
-                              }))}
-                              dataKey="value"
-                              nameKey="name"
-                              cx="50%"
-                              cy="50%"
-                              outerRadius={90}
-                              labelLine={true}
-                              label={({ name, percent }) =>
-                                `${name} ${(percent * 100).toFixed(1)}%`
-                              }
-                            >
-                              {sectors.map((_, index) => (
-                                <Cell
-                                  key={`cell-${index}`}
-                                  fill={
-                                    SLICE_COLORS[index % SLICE_COLORS.length]
-                                  }
-                                />
-                              ))}
-                            </Pie>
-                            <Tooltip
-                              formatter={(value) => [
-                                `${Number(value).toFixed(2)}%`,
-                                "Weight",
-                              ]}
-                              contentStyle={{
-                                border: "1px solid rgba(255,255,255,0.12)",
-                                borderRadius: "0.65rem",
-                                backgroundColor: "#111827",
-                                color: "#f8fafc",
-                              }}
-                            />
-                          </PieChart>
-                        </ResponsiveContainer>
+                      {/* Donut Chart + Sector Breakdown Bars */}
+                      <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12" style={{ marginBottom: "1rem" }}>
+                        <div className="lg:col-span-5">
+                          <ResponsiveContainer width="100%" height={250}>
+                            <PieChart>
+                              <Pie
+                                data={sectors.map((s) => ({
+                                  name: s.name || s.sector,
+                                  value: Number(s.weight || s.percentage || 0),
+                                }))}
+                                dataKey="value"
+                                nameKey="name"
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={62}
+                                outerRadius={96}
+                                paddingAngle={3}
+                                stroke="rgba(6,8,17,0.8)"
+                                strokeWidth={2}
+                              >
+                                {sectors.map((_, index) => (
+                                  <Cell
+                                    key={`cell-${index}`}
+                                    fill={SLICE_COLORS[index % SLICE_COLORS.length]}
+                                  />
+                                ))}
+                              </Pie>
+                              <Tooltip
+                                formatter={(value) => [`${Number(value).toFixed(2)}%`, "Weight"]}
+                                contentStyle={{
+                                  border: "1px solid rgba(255,255,255,0.12)",
+                                  borderRadius: "0.65rem",
+                                  backgroundColor: "rgba(10, 14, 24, 0.94)",
+                                  color: "#f8fafc",
+                                  fontSize: "12px",
+                                }}
+                              />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+
+                        <div className="space-y-3 lg:col-span-7">
+                          {[...sectors]
+                            .sort((a, b) => Number(b.weight || b.percentage || 0) - Number(a.weight || a.percentage || 0))
+                            .map((s, idx) => {
+                              const pct = Number(s.weight || s.percentage || 0);
+                              const color = SLICE_COLORS[idx % SLICE_COLORS.length];
+                              return (
+                                <div key={s.name || s.sector || idx}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 4 }}>
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#e2e8f0", fontWeight: 500 }}>
+                                      <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: color }} />
+                                      {s.name || s.sector}
+                                      {s.isOverweight && (
+                                        <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 999, backgroundColor: "rgba(251,146,60,0.15)", color: "#fdba74" }}>
+                                          High
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span style={{ ...numberStyle, fontSize: 12.5, fontWeight: 600, color: "#f8fafc" }}>
+                                      {pct.toFixed(1)}%
+                                    </span>
+                                  </div>
+                                  <div style={{ height: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.06)", overflow: "hidden" }}>
+                                    <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", borderRadius: 999, backgroundColor: color }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
                       </div>
 
                       {/* Concentration Warnings */}
@@ -816,21 +944,47 @@ const AnalyticsPage = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {(beta.perStock || []).map((stock, idx) => (
+                            {(showAllBeta
+                              ? beta.perStock || []
+                              : (beta.perStock || []).slice(0, 6)
+                            ).map((stock, idx) => (
                               <tr key={idx}>
-                                <td style={{ ...tdStyle, color: "#f8fafc" }}>
-                                  {stock.ticker}
+                                <td style={{ ...tdStyle, ...numberStyle, fontWeight: 600, color: "#f8fafc" }}>
+                                  {String(stock.ticker || "").replace(/\.NS$/i, "")}
                                 </td>
-                                <td style={{ ...tdStyle, textAlign: "right" }}>
+                                <td style={{ ...tdStyle, ...numberStyle, textAlign: "right" }}>
                                   {Number(stock.beta || 0).toFixed(2)}
                                 </td>
-                                <td style={{ ...tdStyle, textAlign: "right" }}>
-                                  {Number(stock.weight || 0).toFixed(2)}
+                                <td style={{ ...tdStyle, ...numberStyle, textAlign: "right" }}>
+                                  {Number(stock.weight || 0).toFixed(2)}%
                                 </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
+                        {(beta.perStock || []).length > 6 && (
+                          <div style={{ display: "flex", justifyContent: "center", paddingTop: "0.85rem" }}>
+                            <button
+                              type="button"
+                              onClick={() => setShowAllBeta((v) => !v)}
+                              style={{
+                                background: "rgba(255,255,255,0.05)",
+                                border: "1px solid rgba(255,255,255,0.12)",
+                                color: "#e2e8f0",
+                                borderRadius: "999px",
+                                padding: "5px 16px",
+                                fontSize: "12px",
+                                fontWeight: 500,
+                                cursor: "pointer",
+                                fontFamily: "inherit",
+                              }}
+                            >
+                              {showAllBeta
+                                ? "Show less ↑"
+                                : `Show all ${(beta.perStock || []).length} stocks ↓`}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </>
                   )}
@@ -987,15 +1141,22 @@ const AnalyticsPage = () => {
           )}
 
           {/* ========== 4. BENCHMARK VS NIFTY 50 ========== */}
-          {activeTab === "Benchmark" && benchmark && (
+          {activeTab === "Benchmark" && (
             <div style={cardStyle}>
-              <h2 style={sectionTitleStyle}>Benchmark vs Nifty 50</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
+                <div>
+                  <h2 style={{ ...sectionTitleStyle, margin: "0 0 0.25rem" }}>Benchmark vs Nifty 50</h2>
+                  <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.84rem" }}>
+                    Normalized growth (base = 100 on your earliest purchase date) comparing your portfolio against the Nifty 50 index.
+                  </p>
+                </div>
+              </div>
 
               {loadingBench ? (
                 <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}>
                   Loading benchmark...
                 </p>
-              ) : benchmark.timeSeries && benchmark.timeSeries.length > 0 ? (
+              ) : benchmark?.timeSeries && benchmark.timeSeries.length > 0 ? (
                 <div>
                   {(() => {
                     const firstPt = benchmark.timeSeries[0];
@@ -1023,82 +1184,99 @@ const AnalyticsPage = () => {
                     const fmt = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
 
                     return (
-                      <div
-                        style={{
-                          marginBottom: "1rem",
-                          padding: "0.75rem 1rem",
-                          borderRadius: "0.75rem",
-                          border: outperformed
-                            ? "1px solid rgba(34,197,94,0.35)"
-                            : "1px solid rgba(249,115,22,0.35)",
-                          background: outperformed
-                            ? "rgba(34,197,94,0.1)"
-                            : "rgba(249,115,22,0.1)",
-                          color: outperformed ? "#86efac" : "#fdba74",
-                          fontSize: "0.88rem",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {outperformed
-                          ? `🏆 Your portfolio outperformed Nifty 50 (${fmt(portRet)} vs ${fmt(niftyRet)}).`
-                          : `📊 Nifty 50 performed better over this period (${fmt(niftyRet)} vs your portfolio's ${fmt(portRet)}).`}
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" style={{ marginBottom: "1rem" }}>
+                        <div style={{ borderRadius: "0.75rem", border: "1px solid rgba(255,255,255,0.08)", backgroundColor: "rgba(0,0,0,0.28)", padding: "0.75rem 1rem" }}>
+                          <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "#94a3b8" }}>Your Portfolio</p>
+                          <p style={{ ...numberStyle, margin: "4px 0 0", fontSize: 20, fontWeight: 600, color: portRet >= 0 ? "#6ee7b7" : "#fb7185" }}>{fmt(portRet)}</p>
+                        </div>
+                        <div style={{ borderRadius: "0.75rem", border: "1px solid rgba(255,255,255,0.08)", backgroundColor: "rgba(0,0,0,0.28)", padding: "0.75rem 1rem" }}>
+                          <p style={{ margin: 0, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "#94a3b8" }}>Nifty 50 Index</p>
+                          <p style={{ ...numberStyle, margin: "4px 0 0", fontSize: 20, fontWeight: 600, color: "#60a5fa" }}>{fmt(niftyRet)}</p>
+                        </div>
+                        <div
+                          style={{
+                            borderRadius: "0.75rem",
+                            border: outperformed ? "1px solid rgba(110,231,183,0.3)" : "1px solid rgba(251,146,60,0.3)",
+                            backgroundColor: outperformed ? "rgba(110,231,183,0.08)" : "rgba(251,146,60,0.08)",
+                            padding: "0.75rem 1rem",
+                            display: "flex",
+                            alignItems: "center",
+                            fontSize: "0.82rem",
+                            fontWeight: 500,
+                            color: outperformed ? "#6ee7b7" : "#fdba74",
+                          }}
+                        >
+                          {benchmark.verdict ||
+                            (outperformed
+                              ? `Outperformed Nifty 50 by ${fmt(portRet - niftyRet)}`
+                              : `Trailed Nifty 50 by ${fmt(niftyRet - portRet)}`)}
+                        </div>
                       </div>
                     );
                   })()}
-                  <ResponsiveContainer width="100%" height={260}>
-                    <LineChart data={benchmark.timeSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <ResponsiveContainer width="100%" height={280}>
+                    <AreaChart data={benchmark.timeSeries}>
+                      <defs>
+                        <linearGradient id="benchPortGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#fb923c" stopOpacity={0.32} />
+                          <stop offset="95%" stopColor="#fb923c" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
                       <XAxis
                         dataKey="date"
                         tick={{ fontSize: 11, fill: "#94a3b8" }}
-                        stroke="#475569"
+                        tickLine={false}
+                        axisLine={false}
                       />
                       <YAxis
                         tick={{ fontSize: 11, fill: "#94a3b8" }}
-                        stroke="#475569"
+                        tickLine={false}
+                        axisLine={false}
                         domain={["auto", "auto"]}
                       />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: "#1e293b",
-                          border: "1px solid #475569",
-                          borderRadius: "0.5rem",
-                          padding: "0.75rem",
+                          backgroundColor: "rgba(10, 14, 24, 0.94)",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "0.65rem",
+                          padding: "0.65rem 0.85rem",
+                          fontSize: "12px",
                         }}
-                        labelStyle={{ color: "#cbd5e1", fontSize: "0.85rem" }}
-                        formatter={(v) => `${v.toFixed(1)}`}
-                        itemStyle={{ color: "#e2e8f0", fontSize: "0.85rem" }}
+                        labelStyle={{ color: "#94a3b8", fontSize: "0.78rem", marginBottom: 4 }}
+                        formatter={(v) => `${Number(v).toFixed(1)}`}
+                        itemStyle={{ color: "#f8fafc", fontSize: "0.82rem" }}
                       />
                       <Legend
-                        wrapperStyle={{ paddingTop: "1rem" }}
-                        iconType="line"
-                        textStyle={{ color: "#94a3b8", fontSize: "0.85rem" }}
+                        wrapperStyle={{ paddingTop: "0.85rem", fontSize: "0.82rem" }}
+                        iconType="circle"
                       />
-                      <Line
+                      <Area
                         type="monotone"
                         dataKey="portfolio"
-                        stroke="#f97316"
-                        dot={false}
+                        stroke="#fb923c"
+                        strokeWidth={2.2}
+                        fill="url(#benchPortGrad)"
                         name="Your Portfolio"
-                        strokeWidth={2}
                         isAnimationActive={false}
                       />
-                      <Line
+                      <Area
                         type="monotone"
                         dataKey="nifty"
                         stroke="#60a5fa"
-                        dot={false}
-                        name="Nifty 50"
                         strokeWidth={2}
+                        strokeDasharray="4 4"
+                        fill="transparent"
+                        name="Nifty 50"
                         isAnimationActive={false}
                       />
-                    </LineChart>
+                    </AreaChart>
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}>
-                  Benchmark comparison unavailable
-                </p>
+                <div style={{ padding: "1.5rem", borderRadius: "0.75rem", border: "1px solid rgba(255,255,255,0.08)", backgroundColor: "rgba(0,0,0,0.25)", color: "#94a3b8", fontSize: "0.86rem" }}>
+                  Benchmark comparison unavailable — ensure your stock holdings have buy dates earlier than today so Nifty 50 history can be aligned.
+                </div>
               )}
             </div>
           )}
@@ -1106,6 +1284,239 @@ const AnalyticsPage = () => {
           {/* ========== 5. STRESS TEST ========== */}
           {activeTab === "Risk" && (
             <>
+              {/* ========== 6. RISK DECOMPOSITION ========== */}
+              <div style={cardStyle}>
+                <h2
+                  style={{
+                    margin: "0 0 0.25rem",
+                    fontSize: "1.1rem",
+                    fontWeight: 700,
+                    color: "#f8fafc",
+                  }}
+                >
+                  Portfolio Risk Decomposition
+                </h2>
+                <p
+                  style={{
+                    margin: "0 0 1rem",
+                    color: "#94a3b8",
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  What is driving your portfolio's volatility?
+                </p>
+
+                {loadingRisk ? (
+                  <p
+                    style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}
+                  >
+                    Calculating risk components...
+                  </p>
+                ) : !riskData || riskData.systematic_pct === null ? (
+                  <div
+                    style={{
+                      borderRadius: "0.75rem",
+                      border: "1px solid rgba(248,113,113,0.35)",
+                      backgroundColor: "rgba(127,29,29,0.2)",
+                      padding: "0.85rem",
+                    }}
+                  >
+                    <p
+                      style={{
+                        margin: 0,
+                        color: "#fca5a5",
+                        fontSize: "0.88rem",
+                      }}
+                    >
+                      {riskData?.verdict ||
+                        "Risk decomposition is unavailable right now."}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                      style={{ marginBottom: "1rem" }}
+                    >
+                      <div
+                        style={{
+                          borderRadius: "0.75rem",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                          backgroundColor: "rgba(0,0,0,0.28)",
+                          padding: "0.85rem 1rem",
+                        }}
+                      >
+                        <p style={labelStyle}>Annualized Volatility</p>
+                        <p
+                          style={{
+                            ...numberStyle,
+                            margin: 0,
+                            fontSize: "1.45rem",
+                            fontWeight: 600,
+                            color: "#fb923c",
+                          }}
+                        >
+                          {formatPercent(riskData.portfolio_vol_pct || 0)}
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.72rem", color: "#94a3b8" }}>
+                          Total portfolio swing
+                        </p>
+                      </div>
+                      <div
+                        style={{
+                          borderRadius: "0.75rem",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                          backgroundColor: "rgba(0,0,0,0.28)",
+                          padding: "0.85rem 1rem",
+                        }}
+                      >
+                        <p style={labelStyle}>Market-Driven (Systematic)</p>
+                        <p
+                          style={{
+                            ...numberStyle,
+                            margin: 0,
+                            fontSize: "1.45rem",
+                            fontWeight: 600,
+                            color: "#60a5fa",
+                          }}
+                        >
+                          {formatPercent(riskData.systematic_pct || 0)}
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.72rem", color: "#94a3b8" }}>
+                          Broad Nifty 50 exposure
+                        </p>
+                      </div>
+                      <div
+                        style={{
+                          borderRadius: "0.75rem",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                          backgroundColor: "rgba(0,0,0,0.28)",
+                          padding: "0.85rem 1rem",
+                        }}
+                      >
+                        <p style={labelStyle}>Stock-Specific (Idiosyncratic)</p>
+                        <p
+                          style={{
+                            ...numberStyle,
+                            margin: 0,
+                            fontSize: "1.45rem",
+                            fontWeight: 600,
+                            color: "#6ee7b7",
+                          }}
+                        >
+                          {formatPercent(riskData.idiosyncratic_pct || 0)}
+                        </p>
+                        <p style={{ margin: "4px 0 0", fontSize: "0.72rem", color: "#94a3b8" }}>
+                          Reducible via diversification
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gap: "0.75rem" }}>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                          <span style={{ ...labelStyle, margin: 0 }}>Systematic (Market)</span>
+                          <span style={{ ...numberStyle, fontSize: 12, color: "#cbd5e1" }}>
+                            {formatPercent(riskData.systematic_pct || 0)}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            height: "7px",
+                            backgroundColor: "rgba(255,255,255,0.06)",
+                            borderRadius: "999px",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              borderRadius: "999px",
+                              width: `${Math.min(100, Number(riskData.systematic_pct) || 0)}%`,
+                              backgroundColor: "#60a5fa",
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                          <span style={{ ...labelStyle, margin: 0 }}>Sector Concentration</span>
+                          <span style={{ ...numberStyle, fontSize: 12, color: "#cbd5e1" }}>
+                            {formatPercent(riskData.sector_concentration_pct || 0)}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            height: "7px",
+                            backgroundColor: "rgba(255,255,255,0.06)",
+                            borderRadius: "999px",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              borderRadius: "999px",
+                              width: `${Math.min(100, Number(riskData.sector_concentration_pct) || 0)}%`,
+                              backgroundColor: "#fbbf24",
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                          <span style={{ ...labelStyle, margin: 0 }}>Idiosyncratic (Stock-Specific)</span>
+                          <span style={{ ...numberStyle, fontSize: 12, color: "#cbd5e1" }}>
+                            {formatPercent(riskData.idiosyncratic_pct || 0)}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            height: "7px",
+                            backgroundColor: "rgba(255,255,255,0.06)",
+                            borderRadius: "999px",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              borderRadius: "999px",
+                              width: `${Math.min(100, Number(riskData.idiosyncratic_pct) || 0)}%`,
+                              backgroundColor: "#6ee7b7",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: "0.9rem",
+                        borderRadius: "0.75rem",
+                        border: "1px solid rgba(56,189,248,0.28)",
+                        backgroundColor: "rgba(56,189,248,0.08)",
+                        padding: "0.85rem 1rem",
+                      }}
+                    >
+                      <p
+                        style={{
+                          margin: 0,
+                          color: "#bae6fd",
+                          fontSize: "0.85rem",
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {riskData.verdict ||
+                          "Risk decomposition calculated successfully."}
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+
               <div style={cardStyle}>
                 {/* Header row */}
                 <div
@@ -1787,363 +2198,6 @@ const AnalyticsPage = () => {
                       </div>
                     );
                   })()}
-              </div>
-
-              {/* ========== 6. RISK DECOMPOSITION ========== */}
-              <div style={cardStyle}>
-                <h2
-                  style={{
-                    margin: "0 0 0.25rem",
-                    fontSize: "1.1rem",
-                    fontWeight: 700,
-                    color: "#f8fafc",
-                  }}
-                >
-                  Portfolio Risk Decomposition
-                </h2>
-                <p
-                  style={{
-                    margin: "0 0 1rem",
-                    color: "#94a3b8",
-                    fontSize: "0.85rem",
-                  }}
-                >
-                  What is driving your portfolio's volatility?
-                </p>
-
-                {loadingRisk ? (
-                  <p
-                    style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}
-                  >
-                    Calculating risk components...
-                  </p>
-                ) : !riskData || riskData.systematic_pct === null ? (
-                  <div
-                    style={{
-                      borderRadius: "0.75rem",
-                      border: "1px solid rgba(248,113,113,0.35)",
-                      backgroundColor: "rgba(127,29,29,0.2)",
-                      padding: "0.85rem",
-                    }}
-                  >
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#fca5a5",
-                        fontSize: "0.88rem",
-                      }}
-                    >
-                      {riskData?.verdict ||
-                        "Risk decomposition is unavailable right now."}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: "0.75rem",
-                        marginBottom: "0.85rem",
-                      }}
-                    >
-                      <div
-                        style={{
-                          borderRadius: "0.75rem",
-                          border: "1px solid rgba(255,255,255,0.1)",
-                          backgroundColor: "rgba(30,41,59,0.3)",
-                          padding: "0.75rem",
-                        }}
-                      >
-                        <p style={labelStyle}>Portfolio Volatility</p>
-                        <p
-                          style={{
-                            ...numberStyle,
-                            margin: 0,
-                            fontSize: "1.55rem",
-                            fontWeight: 700,
-                            color: "#f97316",
-                          }}
-                        >
-                          {formatPercent(riskData.portfolio_vol_pct || 0)}
-                        </p>
-                      </div>
-                      <div
-                        style={{
-                          borderRadius: "0.75rem",
-                          border: "1px solid rgba(255,255,255,0.1)",
-                          backgroundColor: "rgba(30,41,59,0.3)",
-                          padding: "0.75rem",
-                        }}
-                      >
-                        <p style={labelStyle}>Systematic Risk</p>
-                        <p
-                          style={{
-                            ...numberStyle,
-                            margin: 0,
-                            fontSize: "1.55rem",
-                            fontWeight: 700,
-                            color: "#60a5fa",
-                          }}
-                        >
-                          {formatPercent(riskData.systematic_pct || 0)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "grid", gap: "0.75rem" }}>
-                      <div>
-                        <p style={labelStyle}>Systematic (Market)</p>
-                        <div
-                          style={{
-                            height: "7px",
-                            backgroundColor: "#1e293b",
-                            borderRadius: "999px",
-                            overflow: "hidden",
-                          }}
-                        >
-                          <div
-                            style={{
-                              height: "100%",
-                              borderRadius: "999px",
-                              width: `${Math.min(100, Number(riskData.systematic_pct) || 0)}%`,
-                              backgroundColor: "#60a5fa",
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <p style={labelStyle}>Sector Concentration</p>
-                        <div
-                          style={{
-                            height: "7px",
-                            backgroundColor: "#1e293b",
-                            borderRadius: "999px",
-                            overflow: "hidden",
-                          }}
-                        >
-                          <div
-                            style={{
-                              height: "100%",
-                              borderRadius: "999px",
-                              width: `${Math.min(100, Number(riskData.sector_concentration_pct) || 0)}%`,
-                              backgroundColor: "#f59e0b",
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <p style={labelStyle}>Idiosyncratic (Stock-Specific)</p>
-                        <div
-                          style={{
-                            height: "7px",
-                            backgroundColor: "#1e293b",
-                            borderRadius: "999px",
-                            overflow: "hidden",
-                          }}
-                        >
-                          <div
-                            style={{
-                              height: "100%",
-                              borderRadius: "999px",
-                              width: `${Math.min(100, Number(riskData.idiosyncratic_pct) || 0)}%`,
-                              backgroundColor: "#34d399",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: "0.85rem",
-                        borderRadius: "0.75rem",
-                        border: "1px solid rgba(56,189,248,0.35)",
-                        backgroundColor: "rgba(14,116,144,0.15)",
-                        padding: "0.8rem",
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          color: "#bae6fd",
-                          fontSize: "0.86rem",
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        {riskData.verdict ||
-                          "Risk decomposition calculated successfully."}
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-
-          {activeTab === "Correlation" && (
-            <>
-              {/* Top Correlated Pairs Card */}
-              <div style={cardStyle}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: "0.75rem",
-                    marginBottom: "0.75rem",
-                  }}
-                >
-                  <div>
-                    <h2 style={{ ...sectionTitleStyle, margin: "0 0 0.25rem" }}>
-                      Top Correlated Pairs
-                    </h2>
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#94a3b8",
-                        fontSize: "0.84rem",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      Stocks that move together (positive) or in opposite directions (negative). Click Explain to see why they are correlated.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={fetchCorrelation}
-                    style={{
-                      background: "#1e293b",
-                      color: "#94a3b8",
-                      borderRadius: "20px",
-                      padding: "5px 14px",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                      fontFamily: "inherit",
-                      flexShrink: 0,
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "#f97316";
-                      e.currentTarget.style.color = "white";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = "#1e293b";
-                      e.currentTarget.style.color = "#94a3b8";
-                    }}
-                  >
-                    ↻ Refresh
-                  </button>
-                </div>
-                {corrLoading ? (
-                  <p
-                    style={{ margin: 0, color: "#94a3b8", fontSize: "0.88rem" }}
-                  >
-                    Calculating...
-                  </p>
-                ) : corrError ? (
-                  <p style={{ margin: 0, color: "#fca5a5" }}>{corrError}</p>
-                ) : corrTopPairs.length === 0 ? (
-                  <p style={{ margin: 0, color: "#94a3b8" }}>
-                    Not enough data to compute pairs.
-                  </p>
-                ) : (
-                  <div style={{ display: "grid", gap: "0.5rem" }}>
-                    {corrTopPairs.map((pair) => {
-                      const key = `${pair.ticker1}-${pair.ticker2}`;
-                      return (
-                        <div key={key}>
-                          <div
-                            style={{
-                              borderRadius: "0.85rem",
-                              border: `1px solid ${getPairBorderColor(pair.correlation)}`,
-                              backgroundColor: "rgba(2,6,23,0.45)",
-                              padding: "0.85rem 1rem",
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "0.75rem",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                            }}
-                          >
-                            <p
-                              style={{
-                                margin: 0,
-                                color: "#e2e8f0",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {pair.ticker1} ↔ {pair.ticker2}
-                            </p>
-                            <p
-                              style={{
-                                margin: 0,
-                                color: "#cbd5e1",
-                                fontSize: "1.1rem",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {pair.correlation.toFixed(2)}
-                            </p>
-                            <p style={{ margin: 0, color: "#94a3b8" }}>
-                              {getStrengthLabel(pair.correlation)}
-                            </p>
-                            <button
-                              onClick={() => handleCorrExplain(pair)}
-                              disabled={loadingPair === key}
-                              style={{
-                                border: "1px solid rgba(249,115,22,0.4)",
-                                backgroundColor: "rgba(249,115,22,0.1)",
-                                color: "#f97316",
-                                borderRadius: "0.6rem",
-                                padding: "0.35rem 0.85rem",
-                                fontSize: "0.8rem",
-                                fontWeight: 700,
-                                cursor:
-                                  loadingPair === key
-                                    ? "not-allowed"
-                                    : "pointer",
-                                opacity: loadingPair === key ? 0.6 : 1,
-                              }}
-                            >
-                              {loadingPair === key
-                                ? "Loading..."
-                                : expandedPair === key
-                                  ? "Hide"
-                                  : "Explain"}
-                            </button>
-                          </div>
-                          {expandedPair === key && explanations[key] && (
-                            <div
-                              style={{
-                                borderRadius: "0.75rem",
-                                border: "1px solid rgba(255,255,255,0.07)",
-                                backgroundColor: "rgba(2,6,23,0.6)",
-                                padding: "0.85rem 1rem",
-                                marginTop: "-0.25rem",
-                              }}
-                            >
-                              <p
-                                style={{
-                                  margin: 0,
-                                  color: "#cbd5e1",
-                                  fontSize: "0.85rem",
-                                  lineHeight: 1.6,
-                                }}
-                              >
-                                {explanations[key]}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </>
           )}

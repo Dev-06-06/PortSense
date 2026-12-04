@@ -4,8 +4,11 @@ const importers = {
   "/register": () => import("../pages/RegisterPage"),
   "/dashboard": () => import("../pages/DashboardPage"),
   "/analytics": () => import("../pages/AnalyticsPage"),
+  "/comparison": () => import("../pages/ComparisonPage"),
   "/tax": () => import("../pages/TaxPage"),
   "/correlation": () => import("../pages/CorrelationPage"),
+  "/news": () => import("../pages/NewsPage"),
+  "/ai-centre": () => import("../pages/AiCentrePage"),
   "/account": () => import("../pages/AccountPage"),
 };
 

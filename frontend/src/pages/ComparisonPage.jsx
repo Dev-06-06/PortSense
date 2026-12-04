@@ -1,38 +1,38 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Area,
+  AreaChart,
   ResponsiveContainer,
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   Legend,
 } from "recharts";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "../hooks/useAuth";
 import api from "../axios/api";
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
-  color: "#e5e7eb",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "2rem 1rem 2rem",
-  //paddingTop: "5rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1.25rem 1rem 2rem",
 };
 
 const containerStyle = {
   width: "100%",
-  maxWidth: "72rem",
+  maxWidth: "80rem",
   margin: "0 auto",
   display: "grid",
   gap: "1rem",
 };
 
 const cardBaseStyle = {
-  background: "#111827",
-  borderRadius: "12px",
+  background: "rgba(255, 255, 255, 0.03)",
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderRadius: "1rem",
   padding: "14px 16px",
   minWidth: "140px",
   flex: "0 0 auto",
@@ -142,8 +142,6 @@ const getAssetKey = (assetName) => {
 };
 
 const ComparisonPage = () => {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -235,6 +233,15 @@ const ComparisonPage = () => {
         .comparison-pulse {
           animation: comparisonPulse 1.2s ease-in-out infinite;
         }
+        .comp-chart-wrap {
+          width: 100%;
+          height: 300px;
+        }
+        @media (max-width: 390px) {
+          .comp-chart-wrap {
+            height: 200px;
+          }
+        }
         @keyframes comparisonPulse {
           0% { opacity: 0.45; }
           50% { opacity: 1; }
@@ -255,48 +262,25 @@ const ComparisonPage = () => {
             <h1
               style={{
                 margin: "0 0 4px",
-                color: "#ffffff",
-                fontSize: "24px",
-                fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-                fontWeight: 900,
-                letterSpacing: "0.02em",
+                color: "#f8fafc",
+                fontSize: "1.45rem",
+                fontWeight: 600,
+                letterSpacing: "-0.02em",
               }}
             >
-              What If?
+              What If? Opportunity Comparison
             </h1>
             <p
               style={{
                 margin: 0,
                 color: "#94a3b8",
-                fontSize: "13px",
+                fontSize: "0.88rem",
               }}
             >
               See how your portfolio compares to alternative investments with
               the same cash flows
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              navigate("/", { replace: true });
-            }}
-            style={{
-              backgroundColor: "rgba(239,68,68,0.1)",
-              border: "1px solid rgba(239,68,68,0.3)",
-              color: "#f87171",
-              borderRadius: "20px",
-              padding: "5px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-              flexShrink: 0,
-              alignSelf: "flex-start",
-              fontFamily: "inherit",
-            }}
-          >
-            Sign Out
-          </button>
         </div>
 
         <div
@@ -304,15 +288,18 @@ const ComparisonPage = () => {
             display: "flex",
             alignItems: "center",
             gap: "10px",
-            background: "#111827",
-            borderRadius: "12px",
+            background: "rgba(255, 255, 255, 0.03)",
+            backdropFilter: "blur(14px)",
+            WebkitBackdropFilter: "blur(14px)",
+            borderRadius: "1rem",
             padding: "10px 16px",
-            border: "1px solid #1e293b",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
             marginBottom: "1rem",
             flexWrap: "wrap",
           }}
         >
-          <span
+          <label
+            htmlFor="fd-rate-input"
             style={{
               color: "#94a3b8",
               fontSize: "13px",
@@ -320,8 +307,9 @@ const ComparisonPage = () => {
             }}
           >
             FD Rate (% per annum):
-          </span>
+          </label>
           <input
+            id="fd-rate-input"
             type="number"
             min="1"
             max="15"
@@ -362,7 +350,7 @@ const ComparisonPage = () => {
           >
             Apply
           </button>
-          <span style={{ color: "#475569", fontSize: "11px" }}>
+          <span style={{ color: "#94a3b8", fontSize: "11px" }}>
             Default: SBI 1-yr FD @ 7%
           </span>
         </div>
@@ -428,6 +416,7 @@ const ComparisonPage = () => {
 
         {!loading && error ? (
           <div
+            role="alert"
             style={{
               border: "1px solid rgba(239, 68, 68, 0.4)",
               background: "rgba(239, 68, 68, 0.12)",
@@ -435,9 +424,22 @@ const ComparisonPage = () => {
               borderRadius: "12px",
               padding: "12px 14px",
               fontSize: "14px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
             }}
           >
-            {error}
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => fetchComparison(fdRate)}
+              className="ps-btn-primary"
+              style={{ padding: "0.4rem 0.9rem", fontSize: "0.8rem" }}
+            >
+              Retry
+            </button>
           </div>
         ) : null}
 
@@ -458,6 +460,10 @@ const ComparisonPage = () => {
                 return (
                   <div
                     key={item.asset}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isActive}
+                    aria-label={`${item.asset} chart series, ${isActive ? "visible" : "hidden"}`}
                     style={{
                       ...cardBaseStyle,
                       border: isActive
@@ -470,6 +476,12 @@ const ComparisonPage = () => {
                       transition: "opacity 0.2s ease, border-color 0.2s ease",
                     }}
                     onClick={() => toggleAsset(key)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleAsset(key);
+                      }
+                    }}
                   >
                     <div
                       style={{
@@ -513,7 +525,8 @@ const ComparisonPage = () => {
                         color: item.hasData ? "#ffffff" : "#64748b",
                         fontSize: "20px",
                         fontWeight: 800,
-                        fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
+                        fontFamily: "'JetBrains Mono', monospace",
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       {item.hasData ? formatCurrency(item.currentValue) : "No data"}
@@ -575,7 +588,7 @@ const ComparisonPage = () => {
             <p
               style={{
                 margin: "0 0 0.75rem",
-                color: "#475569",
+                color: "#94a3b8",
                 fontSize: "11px",
                 textAlign: "center",
               }}
@@ -585,8 +598,9 @@ const ComparisonPage = () => {
 
             <div
               style={{
-                background: "#111827",
-                border: "1px solid #1e293b",
+                background: "rgba(255, 255, 255, 0.03)",
+                backdropFilter: "blur(14px)",
+                border: "1px solid rgba(255, 255, 255, 0.1)",
                 borderRadius: "12px",
                 padding: "14px 12px 8px",
               }}
@@ -639,124 +653,134 @@ const ComparisonPage = () => {
                 )}
               </div>
 
-              <div
-                style={{
-                  width: "100%",
-                  height: window.innerWidth < 390 ? "200px" : "300px",
-                }}
-              >
+              <div className="comp-chart-wrap">
                 <ResponsiveContainer>
-                  <LineChart data={data?.timeline || []}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.05)" />
+                  <AreaChart data={data?.timeline || []}>
+                    <defs>
+                      <linearGradient id="compPortGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#fb923c" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#fb923c" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis
                       dataKey="month"
                       interval={2}
-                      tick={{ fill: "#64748b", fontSize: 11 }}
+                      tick={{ fill: "#94a3b8", fontSize: 11 }}
                       tickLine={false}
-                      axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+                      axisLine={false}
                     />
                     <YAxis
                       tickFormatter={formatCompactRupee}
-                      tick={{ fill: "#64748b", fontSize: 11 }}
+                      tick={{ fill: "#94a3b8", fontSize: 11 }}
                       tickLine={false}
-                      axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+                      axisLine={false}
                     />
                     <Tooltip
                       contentStyle={{
-                        background: "#0f172a",
-                        border: "1px solid #1e293b",
+                        background: "rgba(10, 14, 24, 0.94)",
+                        border: "1px solid rgba(255,255,255,0.12)",
                         borderRadius: "10px",
-                        color: "#e2e8f0",
+                        color: "#f8fafc",
                         fontSize: "12px",
+                        fontFamily: "'JetBrains Mono', monospace",
                       }}
-                      labelStyle={{ color: "#ffffff", fontWeight: 700 }}
+                      labelStyle={{ color: "#94a3b8", fontWeight: 600, marginBottom: 4 }}
                       formatter={(value, name) => [formatCurrency(value), name]}
                     />
-                    <Legend verticalAlign="bottom" height={28} />
+                    <Legend verticalAlign="bottom" height={30} iconType="circle" wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
 
                     {activeAssets.includes("portfolio") && (
-                      <Line
+                      <Area
                         key="portfolio"
                         type="monotone"
                         dataKey="portfolio"
                         name="Your Portfolio"
-                        stroke="#f97316"
-                        strokeWidth={2.2}
+                        stroke="#fb923c"
+                        strokeWidth={2.5}
+                        fill="url(#compPortGrad)"
                         dot={false}
                         connectNulls
                       />
                     )}
                     {activeAssets.includes("nifty50") && (
-                      <Line
+                      <Area
                         key="nifty50"
                         type="monotone"
                         dataKey="nifty50"
                         name="Nifty 50"
-                        stroke="#3b82f6"
-                        strokeWidth={2.2}
+                        stroke="#60a5fa"
+                        strokeWidth={2}
+                        fill="transparent"
                         dot={false}
                         connectNulls
                       />
                     )}
                     {activeAssets.includes("gold") && (
-                      <Line
+                      <Area
                         key="gold"
                         type="monotone"
                         dataKey="gold"
                         name="Gold"
-                        stroke="#f59e0b"
-                        strokeWidth={2.2}
+                        stroke="#fbbf24"
+                        strokeWidth={1.8}
+                        fill="transparent"
                         dot={false}
                         connectNulls
                       />
                     )}
                     {activeAssets.includes("silver") && (
-                      <Line
+                      <Area
                         key="silver"
                         type="monotone"
                         dataKey="silver"
                         name="Silver"
                         stroke="#94a3b8"
-                        strokeWidth={2.2}
+                        strokeWidth={1.8}
+                        strokeDasharray="4 4"
+                        fill="transparent"
                         dot={false}
                         connectNulls
                       />
                     )}
                     {activeAssets.includes("fd") && (
-                      <Line
+                      <Area
                         key="fd"
                         type="monotone"
                         dataKey="fd"
                         name="FD"
-                        stroke="#10b981"
-                        strokeWidth={2.2}
+                        stroke="#34d399"
+                        strokeWidth={1.8}
+                        fill="transparent"
                         dot={false}
                         connectNulls
                       />
                     )}
                     {activeAssets.includes("indexFund") && (
-                      <Line
+                      <Area
                         key="indexFund"
                         type="monotone"
                         dataKey="indexFund"
                         name="Nifty Index Fund"
-                        stroke="#8b5cf6"
-                        strokeWidth={2.2}
+                        stroke="#a78bfa"
+                        strokeWidth={1.8}
+                        fill="transparent"
                         dot={false}
                         connectNulls
                       />
                     )}
-                    <Line
+                    <Area
                       type="monotone"
                       dataKey="invested"
                       name="Cumulative Invested"
                       stroke="#64748b"
                       strokeDasharray="5 4"
-                      strokeWidth={1.8}
+                      strokeWidth={1.6}
+                      fill="transparent"
                       dot={false}
                       connectNulls
                     />
-                  </LineChart>
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
             </div>
@@ -788,8 +812,9 @@ const ComparisonPage = () => {
                 <div
                   key={`${item.asset}-insight`}
                   style={{
-                    background: "#111827",
-                    border: "1px solid #1e293b",
+                    background: "rgba(255, 255, 255, 0.03)",
+                    backdropFilter: "blur(14px)",
+                    border: "1px solid rgba(255, 255, 255, 0.1)",
                     borderRadius: "12px",
                     padding: "12px 14px",
                     fontSize: "13px",

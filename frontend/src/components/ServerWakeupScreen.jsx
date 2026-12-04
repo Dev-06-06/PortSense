@@ -1,3 +1,5 @@
+import { Clock } from "lucide-react";
+
 /* eslint-disable react/prop-types */
 export default function ServerWakeupScreen({ status, onRetry }) {
   if (status === "checking") {
@@ -9,8 +11,28 @@ export default function ServerWakeupScreen({ status, onRetry }) {
         style={{
           minHeight: "100vh",
           backgroundColor: "#0d1117",
+          display: "grid",
+          placeItems: "center",
+          color: "#94a3b8",
+          fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
         }}
-      />
+      >
+        <div style={{ display: "grid", justifyItems: "center", gap: "0.75rem" }}>
+          <div
+            aria-hidden="true"
+            style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "50%",
+              border: "3px solid rgba(249, 115, 22, 0.2)",
+              borderTopColor: "#f97316",
+              animation: "portsenseSpin 0.9s linear infinite",
+            }}
+          />
+          <style>{`@keyframes portsenseSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+          <span style={{ fontSize: "0.85rem" }}>Connecting to PortSense...</span>
+        </div>
+      </div>
     );
   }
 
@@ -122,19 +144,7 @@ export default function ServerWakeupScreen({ status, onRetry }) {
                 color: "#f97316",
               }}
             >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
+              <Clock size={24} aria-hidden="true" />
             </div>
           ) : (
             <div

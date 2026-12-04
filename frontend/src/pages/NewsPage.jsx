@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import api from "../axios/api";
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
-  color: "#e5e7eb",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "5rem 1rem 2rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1.25rem 1rem 2rem",
 };
 
 const containerStyle = {
   width: "100%",
-  maxWidth: "52rem",
+  maxWidth: "68rem",
   margin: "0 auto",
   display: "grid",
   gap: "1rem",
@@ -20,8 +21,9 @@ const containerStyle = {
 const cardStyle = {
   borderRadius: "1rem",
   border: "1px solid rgba(255, 255, 255, 0.1)",
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  backdropFilter: "blur(8px)",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
   padding: "1.25rem",
 };
 
@@ -111,63 +113,101 @@ const NewsPage = () => {
       `}</style>
 
       <div style={containerStyle}>
-        <div>
-          <h1
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+          }}
+        >
+          <div>
+            <h1
+              style={{
+                margin: "0 0 0.25rem",
+                fontSize: "1.45rem",
+                fontWeight: 600,
+                color: "#f8fafc",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              Market News
+            </h1>
+            <p
+              style={{
+                margin: 0,
+                color: "#94a3b8",
+                fontSize: "0.88rem",
+              }}
+            >
+              Live NSE/BSE headlines across sectors, macro, and policy
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchNews(activeCategory)}
             style={{
-              margin: "0 0 0.3rem",
-              fontSize: "1.55rem",
-              fontWeight: 800,
-              color: "#f8fafc",
+              background: "rgba(255,255,255,0.05)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#e2e8f0",
+              borderRadius: "999px",
+              padding: "6px 14px",
+              fontSize: "12px",
+              fontWeight: 500,
+              cursor: "pointer",
+              fontFamily: "inherit",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.35rem",
             }}
           >
-            Market News
-          </h1>
-          <p
-            style={{
-              margin: 0,
-              color: "#94a3b8",
-              fontSize: "0.9rem",
-            }}
-          >
-            Live NSE/BSE news feed
-          </p>
+            <RefreshCw size={13} aria-hidden="true" />
+            Refresh
+          </button>
         </div>
 
         <div
           style={{
             ...cardStyle,
-            padding: "0.75rem",
+            padding: "0.45rem",
             overflowX: "auto",
             display: "flex",
-            gap: "0.5rem",
+            gap: "0.25rem",
             whiteSpace: "nowrap",
           }}
         >
-          {categories.map((category) => (
-            <button
-              key={category.value}
-              type="button"
-              onClick={() => setActiveCategory(category.value)}
-              style={{
-                border: "none",
-                borderRadius: "999px",
-                padding: "0.45rem 0.85rem",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                cursor: "pointer",
-                color:
-                  activeCategory === category.value ? "#111827" : "#cbd5e1",
-                backgroundColor:
-                  activeCategory === category.value ? "#f97316" : "#1e293b",
-                transition: "all 0.2s ease",
-              }}
-            >
-              {category.label}
-            </button>
-          ))}
+          {categories.map((category) => {
+            const active = activeCategory === category.value;
+            return (
+              <button
+                key={category.value}
+                type="button"
+                onClick={() => setActiveCategory(category.value)}
+                style={{
+                  border: active
+                    ? "1px solid rgba(251, 146, 60, 0.4)"
+                    : "1px solid transparent",
+                  borderRadius: "8px",
+                  padding: "0.4rem 0.85rem",
+                  fontSize: "0.78rem",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  color: active ? "#fdba74" : "#94a3b8",
+                  backgroundColor: active
+                    ? "rgba(251, 146, 60, 0.16)"
+                    : "transparent",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                {category.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div style={{ ...cardStyle, padding: "0.8rem" }}>
+        <div style={{ ...cardStyle, padding: "1rem" }}>
           {loading ? (
             <div style={{ display: "grid", gap: "0.75rem" }}>
               {Array.from({ length: 3 }).map((_, idx) => (
@@ -245,35 +285,36 @@ const NewsPage = () => {
               No news available for this category
             </div>
           ) : (
-            <div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {articles.map((article, index) => {
                 const url = article.url || article.link;
 
+                const Tag = url ? "a" : "div";
+
                 return (
-                  <button
+                  <Tag
                     key={`${url || article.title}-${index}`}
-                    type="button"
-                    onClick={() => {
-                      if (url)
-                        window.open(url, "_blank", "noopener,noreferrer");
-                    }}
+                    href={url || undefined}
+                    target={url ? "_blank" : undefined}
+                    rel={url ? "noopener noreferrer" : undefined}
                     onMouseEnter={() => setHoveredIndex(index)}
                     onMouseLeave={() => setHoveredIndex(null)}
                     style={{
                       width: "100%",
                       textAlign: "left",
+                      textDecoration: "none",
                       borderRadius: "12px",
                       padding: "0",
-                      marginBottom: "12px",
                       border:
                         hoveredIndex === index
-                          ? "1px solid rgba(249,115,22,0.5)"
-                          : "1px solid rgba(148,163,184,0.15)",
-                      backgroundColor: "#111827",
-                      cursor: "pointer",
+                          ? "1px solid rgba(251,146,60,0.45)"
+                          : "1px solid rgba(255,255,255,0.08)",
+                      backgroundColor: "rgba(0,0,0,0.28)",
+                      cursor: url ? "pointer" : "default",
                       overflow: "hidden",
                       display: "flex",
                       alignItems: "stretch",
+                      transition: "border-color 0.15s ease",
                     }}
                   >
                     {article.image && (
@@ -323,7 +364,7 @@ const NewsPage = () => {
                         <p
                           style={{
                             margin: "0 0 8px",
-                            color: "#64748b",
+                            color: "#94a3b8",
                             fontSize: "12px",
                             lineHeight: 1.4,
                             display: "-webkit-box",
@@ -363,7 +404,7 @@ const NewsPage = () => {
                           <span
                             style={{
                               fontSize: "11px",
-                              color: "#475569",
+                              color: "#94a3b8",
                               whiteSpace: "nowrap",
                             }}
                           >
@@ -387,7 +428,7 @@ const NewsPage = () => {
                         )}
                       </div>
                     </div>
-                  </button>
+                  </Tag>
                 );
               })}
             </div>

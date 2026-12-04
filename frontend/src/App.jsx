@@ -1,9 +1,8 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import BottomNav from "./components/BottomNav";
-import DemoBanner from "./components/DemoBanner";
 import ProtectedRoute from "./components/ProtectedRoute";
-import { useAuth } from "./hooks/useAuth";
+import TopNav from "./components/TopNav";
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -17,7 +16,7 @@ const TaxPage = lazy(() => import("./pages/TaxPage"));
 const CorrelationPage = lazy(() => import("./pages/CorrelationPage"));
 const AccountPage = lazy(() => import("./pages/AccountPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
-const KnowledgeBasePage = lazy(() => import("./pages/KnowledgeBase"));
+const AiCentrePage = lazy(() => import("./pages/AiCentrePage"));
 
 const routeTransitionStyle = {
   animation: "fadeIn 0.2s ease-in",
@@ -32,30 +31,86 @@ const routeFallbackStyle = {
   display: "grid",
   placeItems: "center",
   color: "#94a3b8",
-  backgroundColor: "#0d1117",
-  fontFamily: "'DM Sans', sans-serif",
+  backgroundColor: "#060811",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
 };
 
 const RouteFallback = () => <div style={routeFallbackStyle}>Loading...</div>;
 
 const ProtectedLayout = ({ children }) => {
-  const { isDemo } = useAuth();
-
   return (
     <ProtectedRoute>
-      <div style={{ minHeight: "100vh", paddingBottom: "60px" }}>
-        <DemoBanner />
-        <div style={{ paddingTop: isDemo ? "32px" : "0px" }}>{children}</div>
+      <div style={{ minHeight: "100vh", paddingBottom: "72px" }}>
+        <TopNav />
+        <main id="main-content" style={{ paddingTop: "68px" }}>
+          {children}
+        </main>
         <BottomNav />
       </div>
     </ProtectedRoute>
   );
 };
 
+const NotFoundPage = () => (
+  <main
+    style={{
+      minHeight: "100vh",
+      display: "grid",
+      placeItems: "center",
+      padding: "1.5rem",
+      color: "var(--text-primary)",
+    }}
+  >
+    <div
+      className="ps-glass-card"
+      style={{
+        maxWidth: "26rem",
+        width: "100%",
+        padding: "2rem",
+        textAlign: "center",
+        display: "grid",
+        gap: "0.85rem",
+      }}
+    >
+      <p style={{ margin: 0, fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--accent)" }}>
+        404 · Page Not Found
+      </p>
+      <h1 style={{ margin: 0, fontSize: "1.5rem", fontWeight: 700 }}>
+        We couldn&apos;t find that page
+      </h1>
+      <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-muted)", lineHeight: 1.55 }}>
+        The link may be outdated or the address was mistyped.
+      </p>
+      <div style={{ display: "flex", gap: "0.6rem", justifyContent: "center", marginTop: "0.35rem", flexWrap: "wrap" }}>
+        <Link
+          to="/dashboard"
+          className="ps-btn-primary"
+          style={{ padding: "0.6rem 1.15rem", fontSize: "0.85rem", textDecoration: "none" }}
+        >
+          Go to Dashboard
+        </Link>
+        <Link
+          to="/"
+          style={{
+            padding: "0.6rem 1.15rem",
+            fontSize: "0.85rem",
+            borderRadius: "var(--radius-control)",
+            border: "1px solid var(--border-default)",
+            color: "var(--text-secondary)",
+            textDecoration: "none",
+            fontWeight: 600,
+          }}
+        >
+          Home
+        </Link>
+      </div>
+    </div>
+  </main>
+);
+
 function App() {
   return (
     <>
-      <style>{`@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }`}</style>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route
@@ -167,16 +222,17 @@ function App() {
             }
           />
           <Route
-            path="/knowledge-base"
+            path="/ai-centre"
             element={
               <ProtectedLayout>
                 <PageTransition>
-                  <KnowledgeBasePage />
+                  <AiCentrePage />
                 </PageTransition>
               </ProtectedLayout>
             }
           />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/knowledge-base" element={<Navigate to="/ai-centre" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </>

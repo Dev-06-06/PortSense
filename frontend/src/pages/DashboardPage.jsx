@@ -1,24 +1,22 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertTriangle, Bookmark, Newspaper, TrendingUp, X } from "lucide-react";
 import api from "../axios/api";
-import TopNav from "../components/TopNav";
-import DemoBanner from "../components/DemoBanner";
 import { useAuth } from "../hooks/useAuth";
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
 const shellStyle = {
   minHeight: "100vh",
-  background:
-    "radial-gradient(circle at top right, rgba(249, 115, 22, 0.08), transparent 34%), radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.06), transparent 32%), #0d1117",
-  color: "#f8fafc",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "1.5rem 1rem 5rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1rem 1rem 5rem",
 };
 
 const containerStyle = {
   width: "100%",
-  maxWidth: "1360px",
+  maxWidth: "1280px",
   margin: "0 auto",
   display: "grid",
   gap: "1.25rem",
@@ -26,14 +24,16 @@ const containerStyle = {
 
 const cardStyle = {
   borderRadius: "1rem",
-  border: "1px solid rgba(255,255,255,0.08)",
-  backgroundColor: "rgba(15,23,42,0.6)",
-  backdropFilter: "blur(8px)",
+  border: "1px solid rgba(255,255,255,0.1)",
+  backgroundColor: "rgba(255,255,255,0.03)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
 };
 
 const numberStyle = {
-  fontFamily: "'Barlow Condensed','DM Sans',sans-serif",
-  letterSpacing: "0.02em",
+  fontFamily: "'JetBrains Mono', monospace",
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "-0.02em",
 };
 
 const buttonBaseStyle = {
@@ -134,11 +134,15 @@ const NSE_TICKERS = [
   { symbol: "IRCTC", full: "Indian Railway Catering & Tourism" },
 ];
 
+const TICKER_FULL_NAME = Object.fromEntries(
+  NSE_TICKERS.map((t) => [t.symbol, t.full]),
+);
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { user, logout, username } = useAuth();
+  const { user, username } = useAuth();
   const displayName = username || "Investor";
 
   // Holdings
@@ -173,6 +177,8 @@ export default function DashboardPage() {
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingHolding, setDeletingHolding] = useState(false);
+  const [statusToast, setStatusToast] = useState("");
 
   // Drawers
   const [mfDrawerOpen, setMfDrawerOpen] = useState(false);
@@ -180,9 +186,10 @@ export default function DashboardPage() {
   const [mfDrawerLoading, setMfDrawerLoading] = useState(false);
 
   // Dashboard tabs
-  const [dashTab, setDashTab] = useState("Holdings");
-  const [holdingsSubTab, setHoldingsSubTab] = useState("Stocks");
+  const [holdingsSubTab, setHoldingsSubTab] = useState("All");
+  const [showAllHoldings, setShowAllHoldings] = useState(false);
   const [watchlistSubTab, setWatchlistSubTab] = useState("Stocks");
+  const [kpiMetrics, setKpiMetrics] = useState({ xirr: null, beta: null });
 
   // MF form
   const [showMfForm, setShowMfForm] = useState(false);
@@ -354,6 +361,13 @@ export default function DashboardPage() {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
+  const showStatusToast = (message) => {
+    setStatusToast(message);
+    window.setTimeout(() => {
+      setStatusToast((prev) => (prev === message ? "" : prev));
+    }, 3500);
+  };
+
   const onSubmitHolding = async (e) => {
     e.preventDefault();
     setSubmitting(true);
@@ -370,6 +384,7 @@ export default function DashboardPage() {
       setLivePrice(null);
       setShowAddForm(false);
       fetchPortfolioData();
+      showStatusToast("Stock holding added.");
     } catch {
       setError("Failed to add holding.");
     } finally {
@@ -378,12 +393,17 @@ export default function DashboardPage() {
   };
 
   const handleDelete = async (holdingId) => {
+    if (deletingHolding) return;
+    setDeletingHolding(true);
     try {
       await api.delete(`/api/holdings/${holdingId}`);
       setDeleteTarget(null);
       fetchPortfolioData();
+      showStatusToast("Holding removed from portfolio.");
     } catch {
       setError("Failed to delete holding.");
+    } finally {
+      setDeletingHolding(false);
     }
   };
 
@@ -496,6 +516,7 @@ export default function DashboardPage() {
       setMfUnits("");
       setMfBuyDate("");
       fetchPortfolioData();
+      showStatusToast("Mutual fund added.");
     } catch {
       setMfError("Failed to add mutual fund.");
     } finally {
@@ -506,6 +527,14 @@ export default function DashboardPage() {
   const onSubmitFd = async () => {
     if (!fdBank || !fdPrincipal || !fdRate || !fdStartDate) {
       setFdError("Please fill in all required fields.");
+      return;
+    }
+    if (Number(fdPrincipal) <= 0 || Number(fdRate) <= 0) {
+      setFdError("Principal and interest rate must be greater than 0.");
+      return;
+    }
+    if (fdMaturityDate && fdStartDate && fdMaturityDate < fdStartDate) {
+      setFdError("Maturity date cannot be earlier than start date.");
       return;
     }
     setFdSubmitting(true);
@@ -527,6 +556,7 @@ export default function DashboardPage() {
       setFdStartDate("");
       setFdMaturityDate("");
       fetchPortfolioData();
+      showStatusToast("Fixed deposit added.");
     } catch {
       setFdError("Failed to add FD.");
     } finally {
@@ -623,15 +653,78 @@ export default function DashboardPage() {
   }, [watchlist]);
 
   useEffect(() => {
-    if (dashTab === "News" && newsArticles.length === 0) {
+    if (newsArticles.length === 0) {
       fetchNews(newsCategory);
     }
-  }, [dashTab]);
+    Promise.allSettled([
+      api.get("/api/analytics/beta"),
+      api.get("/api/analytics/benchmark"),
+    ]).then(([betaRes, benchRes]) => {
+      const betaVal =
+        betaRes.status === "fulfilled"
+          ? betaRes.value?.data?.portfolioBeta ?? null
+          : null;
+      let xirrVal = null;
+      if (benchRes.status === "fulfilled") {
+        const b = benchRes.value?.data;
+        if (b?.portfolioXirr != null) xirrVal = b.portfolioXirr;
+        else if (b?.xirr != null) xirrVal = b.xirr;
+        else if (Array.isArray(b?.timeSeries) && b.timeSeries.length >= 2) {
+          const first = Number(b.timeSeries[0]?.portfolio);
+          const last = Number(b.timeSeries[b.timeSeries.length - 1]?.portfolio);
+          if (Number.isFinite(first) && first > 0 && Number.isFinite(last)) {
+            xirrVal = ((last - first) / first) * 100;
+          }
+        }
+      }
+      setKpiMetrics({
+        beta: betaVal != null ? Number(betaVal) : null,
+        xirr: xirrVal != null ? Number(xirrVal) : null,
+      });
+    });
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => fetchPortfolioData(true), 60000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(deleteTarget) ||
+      showMfForm ||
+      showFdForm ||
+      showWatchlistInput ||
+      showWatchMfModal ||
+      showAddForm ||
+      Boolean(editTarget) ||
+      mfDrawerOpen;
+    if (!anyModalOpen) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      if (deleteTarget) setDeleteTarget(null);
+      else if (editTarget) setEditTarget(null);
+      else if (mfDrawerOpen) setMfDrawerOpen(false);
+      else if (showAddForm) setShowAddForm(false);
+      else if (showMfForm) setShowMfForm(false);
+      else if (showFdForm) setShowFdForm(false);
+      else if (showWatchlistInput) setShowWatchlistInput(false);
+      else if (showWatchMfModal) setShowWatchMfModal(false);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    deleteTarget,
+    showMfForm,
+    showFdForm,
+    showWatchlistInput,
+    showWatchMfModal,
+    showAddForm,
+    editTarget,
+    mfDrawerOpen,
+  ]);
 
   // ── Render helpers ───────────────────────────────────────────────────────────
 
@@ -705,156 +798,155 @@ export default function DashboardPage() {
     </button>
   );
 
-  // Context action button
-  const contextBtn = () => {
-    if (dashTab === "Holdings") {
-      if (holdingsSubTab === "Stocks")
-        return (
-          <button
-            style={{
-              ...buttonBaseStyle,
-              backgroundColor: "#f97316",
-              color: "#fff",
-              borderRadius: "20px",
-              padding: "6px 18px",
-              fontSize: "13px",
-              fontWeight: 600,
-              border: "none",
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-            onClick={() => setShowAddForm((v) => !v)}
-          >
-            + Add Stock
-          </button>
-        );
-      if (holdingsSubTab === "Mutual Funds")
-        return (
-          <button
-            style={{
-              ...buttonBaseStyle,
-              backgroundColor: "#8b5cf6",
-              color: "#fff",
-              borderRadius: "20px",
-              padding: "6px 18px",
-              fontSize: "13px",
-              fontWeight: 600,
-              border: "none",
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-            onClick={() => setShowMfForm((v) => !v)}
-          >
-            + Add MF
-          </button>
-        );
-      if (holdingsSubTab === "FD")
-        return (
-          <button
-            style={{
-              ...buttonBaseStyle,
-              backgroundColor: "#10b981",
-              color: "#fff",
-              borderRadius: "20px",
-              padding: "6px 18px",
-              fontSize: "13px",
-              fontWeight: 600,
-              border: "none",
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-            onClick={() => setShowFdForm((v) => !v)}
-          >
-            + Add FD
-          </button>
-        );
-    }
-    if (dashTab === "Watchlist")
-      return (
-        <>
-          {watchlistSubTab === "Stocks" && (
-            <button
-              style={{
-                ...buttonBaseStyle,
-                backgroundColor: "#1e293b",
-                color: "#f97316",
-                border: "1px solid rgba(249,115,22,0.3)",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = "#f97316";
-                e.currentTarget.style.color = "#ffffff";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = "#1e293b";
-                e.currentTarget.style.color = "#f97316";
-              }}
-              onClick={() => setShowWatchlistInput((v) => !v)}
-            >
-              + Add
-            </button>
-          )}
-          {watchlistSubTab === "Mutual Funds" && (
-            <button
-              type="button"
-              onClick={() => setShowWatchMfModal(true)}
-              style={{
-                background: "#1e293b",
-                color: "#a78bfa",
-                borderRadius: "20px",
-                padding: "6px 18px",
-                fontSize: "13px",
-                fontWeight: 600,
-                border: "1px solid rgba(139,92,246,0.3)",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "#8b5cf6";
-                e.currentTarget.style.color = "white";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "#1e293b";
-                e.currentTarget.style.color = "#a78bfa";
-              }}
-            >
-              + Add MF
-            </button>
-          )}
-        </>
-      );
-    if (dashTab === "News")
+  // Section action buttons
+  const holdingsActionBtn = () => {
+    if (holdingsSubTab === "All" || holdingsSubTab === "Stocks")
       return (
         <button
           style={{
             ...buttonBaseStyle,
-            backgroundColor: "transparent",
-            color: "#94a3b8",
-            border: "1px solid rgba(255,255,255,0.18)",
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.color = "#f8fafc";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.color = "#94a3b8";
+            backgroundColor: "rgba(255,255,255,0.06)",
+            color: "#f8fafc",
+            borderRadius: "8px",
+            padding: "5px 12px",
+            fontSize: "12px",
+            fontWeight: 500,
+            border: "1px solid rgba(255,255,255,0.14)",
+            cursor: "pointer",
+            fontFamily: "inherit",
           }}
           onClick={() => {
-            setNewsArticles([]);
-            fetchNews(newsCategory);
+            if (holdingsSubTab === "All") setHoldingsSubTab("Stocks");
+            setShowAddForm((v) => !v);
           }}
         >
-          ↻ Refresh
+          + Add Holding
+        </button>
+      );
+    if (holdingsSubTab === "Mutual Funds")
+      return (
+        <button
+          style={{
+            ...buttonBaseStyle,
+            backgroundColor: "#8b5cf6",
+            color: "#fff",
+            borderRadius: "20px",
+            padding: "6px 18px",
+            fontSize: "13px",
+            fontWeight: 600,
+            border: "none",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+          onClick={() => setShowMfForm((v) => !v)}
+        >
+          + Add MF
+        </button>
+      );
+    if (holdingsSubTab === "FD")
+      return (
+        <button
+          style={{
+            ...buttonBaseStyle,
+            backgroundColor: "#10b981",
+            color: "#0f172a",
+            borderRadius: "20px",
+            padding: "6px 18px",
+            fontSize: "13px",
+            fontWeight: 600,
+            border: "none",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+          onClick={() => setShowFdForm((v) => !v)}
+        >
+          + Add FD
         </button>
       );
     return null;
   };
 
+  const watchlistActionBtn = () => (
+    <>
+      {watchlistSubTab === "Stocks" && (
+        <button
+          style={{
+            ...buttonBaseStyle,
+            backgroundColor: "rgba(255,255,255,0.06)",
+            color: "#fb923c",
+            border: "1px solid rgba(251,146,60,0.3)",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = "#f97316";
+            e.currentTarget.style.color = "#0f172a";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.06)";
+            e.currentTarget.style.color = "#fb923c";
+          }}
+          onClick={() => setShowWatchlistInput((v) => !v)}
+        >
+          + Add
+        </button>
+      )}
+      {watchlistSubTab === "Mutual Funds" && (
+        <button
+          type="button"
+          onClick={() => setShowWatchMfModal(true)}
+          style={{
+            background: "rgba(255,255,255,0.06)",
+            color: "#a78bfa",
+            borderRadius: "20px",
+            padding: "6px 18px",
+            fontSize: "13px",
+            fontWeight: 600,
+            border: "1px solid rgba(139,92,246,0.3)",
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = "#8b5cf6";
+            e.currentTarget.style.color = "white";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = "rgba(255,255,255,0.06)";
+            e.currentTarget.style.color = "#a78bfa";
+          }}
+        >
+          + Add MF
+        </button>
+      )}
+    </>
+  );
+
+  const newsActionBtn = () => (
+    <button
+      style={{
+        ...buttonBaseStyle,
+        backgroundColor: "transparent",
+        color: "#94a3b8",
+        border: "1px solid rgba(255,255,255,0.14)",
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.color = "#f8fafc";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.color = "#94a3b8";
+      }}
+      onClick={() => {
+        setNewsArticles([]);
+        fetchNews(newsCategory);
+      }}
+    >
+      ↻ Refresh
+    </button>
+  );
+
   // ── JSX ──────────────────────────────────────────────────────────────────────
 
   return (
     <div style={shellStyle}>
-      <TopNav />
-      <DemoBanner />
       <style>{`
         .summary-grid {
           display: grid;
@@ -965,6 +1057,42 @@ export default function DashboardPage() {
       `}</style>
 
       <div style={containerStyle}>
+        {statusToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              borderRadius: "0.75rem",
+              border: "1px solid rgba(110, 231, 183, 0.35)",
+              backgroundColor: "rgba(16, 185, 129, 0.14)",
+              color: "#6ee7b7",
+              padding: "0.65rem 1rem",
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+            }}
+          >
+            <span>{statusToast}</span>
+            <button
+              type="button"
+              onClick={() => setStatusToast("")}
+              aria-label="Dismiss notification"
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#6ee7b7",
+                cursor: "pointer",
+                display: "inline-flex",
+                padding: "2px",
+              }}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {/* ── SUMMARY CARD ── */}
         <div style={{ width: "100%", overflow: "hidden" }}>
           <div style={{ ...cardStyle, padding: "1.25rem" }}>
@@ -1005,935 +1133,727 @@ export default function DashboardPage() {
                 >
                   {stockHoldings.length} Stocks · {mfHoldings.length} MF · {fdHoldings.length} FD
                 </span>
+                {kpiMetrics.xirr != null && (
+                  <span
+                    style={{
+                      ...numberStyle,
+                      fontSize: 12,
+                      color: kpiMetrics.xirr >= 0 ? "#6ee7b7" : "#fb7185",
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      borderRadius: "999px",
+                      padding: "3px 10px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    XIRR {kpiMetrics.xirr >= 0 ? "+" : ""}
+                    {kpiMetrics.xirr.toFixed(1)}%
+                  </span>
+                )}
+                {kpiMetrics.beta != null && (
+                  <span
+                    style={{
+                      ...numberStyle,
+                      fontSize: 12,
+                      color: "#fdba74",
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      borderRadius: "999px",
+                      padding: "3px 10px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Beta {kpiMetrics.beta.toFixed(2)}
+                  </span>
+                )}
                 {silentRefreshing && (
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: "#94a3b8" }}>
                     <span className="loader-spin" /> Syncing prices
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  logout();
-                  navigate("/", { replace: true });
-                }}
-                style={{
-                  backgroundColor: "rgba(239,68,68,0.1)",
-                  border: "1px solid rgba(239,68,68,0.3)",
-                  color: "#f87171",
-                  borderRadius: "20px",
-                  padding: "6px 14px",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Sign Out
-              </button>
             </div>
             <div className="summary-grid" style={{ gap: "0.85rem" }}>
-              {/* Total Invested */}
+              {/* 1. Net Portfolio Value */}
               <div
                 style={{
-                  padding: "0.85rem 1rem",
-                  borderRadius: "0.85rem",
-                  backgroundColor: "rgba(15, 23, 42, 0.75)",
-                  border: "1px solid rgba(255,255,255,0.07)",
+                  padding: "1rem 1.1rem",
+                  borderRadius: "0.9rem",
+                  backgroundColor: "rgba(255, 255, 255, 0.03)",
+                  border: "1px solid rgba(255,255,255,0.1)",
                 }}
               >
                 <div
-                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
+                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 500 }}
                 >
-                  Total Invested
+                  Net Portfolio Value
                 </div>
-                <div
-                  style={{
-                    ...numberStyle,
-                    fontSize: 20,
-                    fontWeight: 700,
-                    color: "#f8fafc",
-                  }}
-                >
-                  {loading ? (
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                  <div
+                    style={{
+                      ...numberStyle,
+                      fontSize: 22,
+                      fontWeight: 600,
+                      color: "#f8fafc",
+                    }}
+                  >
+                    {loading ? "—" : formatCurrency(summary.totalCurrentValue)}
+                  </div>
+                  {!loading && (
                     <span
-                      className="animate-pulse"
                       style={{
-                        display: "inline-block",
-                        width: 90,
-                        height: 20,
-                        backgroundColor: "rgba(255,255,255,0.07)",
-                        borderRadius: 4,
+                        ...numberStyle,
+                        fontSize: 12,
+                        fontWeight: 500,
+                        color: isDayPositive ? "#6ee7b7" : "#fb7185",
                       }}
-                    />
-                  ) : (
-                    formatCurrency(summary.totalInvested)
+                    >
+                      {isDayPositive ? "↗ +" : "↘ −"}
+                      {summary.totalCurrentValue > 0
+                        ? Math.abs((totalDayChange / summary.totalCurrentValue) * 100).toFixed(2)
+                        : "0.00"}
+                      %
+                    </span>
                   )}
                 </div>
+                <div style={{ marginTop: 6, fontSize: 12, color: "#94a3b8" }}>
+                  Today{" "}
+                  <span style={{ ...numberStyle, color: "#cbd5e1" }}>
+                    {isDayPositive ? "+" : "−"}
+                    {formatCurrency(Math.abs(totalDayChange))}
+                  </span>
+                </div>
               </div>
-              {/* Current Value */}
+
+              {/* 2. Unrealized P&L */}
               <div
                 style={{
-                  padding: "0.85rem 1rem",
-                  borderRadius: "0.85rem",
-                  backgroundColor: "rgba(15, 23, 42, 0.75)",
-                  border: "1px solid rgba(249,115,22,0.18)",
+                  padding: "1rem 1.1rem",
+                  borderRadius: "0.9rem",
+                  backgroundColor: "rgba(255, 255, 255, 0.03)",
+                  border: "1px solid rgba(255,255,255,0.1)",
                 }}
               >
                 <div
-                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
+                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 500 }}
                 >
-                  Current Value
+                  Unrealized P&amp;L
                 </div>
-                <div
-                  style={{
-                    ...numberStyle,
-                    fontSize: 20,
-                    fontWeight: 700,
-                    color: "#f8fafc",
-                  }}
-                >
-                  {loading ? (
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                  <div
+                    style={{
+                      ...numberStyle,
+                      fontSize: 22,
+                      fontWeight: 600,
+                      color: loading ? "#94a3b8" : (summary.totalPnl ?? 0) >= 0 ? "#6ee7b7" : "#fb7185",
+                    }}
+                  >
+                    {loading
+                      ? "—"
+                      : `${(summary.totalPnl ?? 0) >= 0 ? "+" : ""}${formatCurrency(summary.totalPnl)}`}
+                  </div>
+                  {!loading && (
                     <span
-                      className="animate-pulse"
                       style={{
-                        display: "inline-block",
-                        width: 90,
-                        height: 20,
-                        backgroundColor: "rgba(255,255,255,0.07)",
-                        borderRadius: 4,
+                        ...numberStyle,
+                        fontSize: 11,
+                        fontWeight: 500,
+                        padding: "2px 7px",
+                        borderRadius: "6px",
+                        backgroundColor:
+                          (summary.totalPnl ?? 0) >= 0
+                            ? "rgba(52,211,153,0.12)"
+                            : "rgba(251,113,133,0.12)",
+                        color: (summary.totalPnl ?? 0) >= 0 ? "#6ee7b7" : "#fb7185",
                       }}
-                    />
-                  ) : (
-                    formatCurrency(summary.totalCurrentValue)
+                    >
+                      {(summary.totalPnlPercent ?? 0) >= 0 ? "+" : ""}
+                      {(summary.totalPnlPercent ?? 0).toFixed(2)}%
+                    </span>
                   )}
                 </div>
-              </div>
-              {/* Total P&L */}
-              <div
-                style={{
-                  padding: "0.85rem 1rem",
-                  borderRadius: "0.85rem",
-                  backgroundColor: "rgba(15, 23, 42, 0.75)",
-                  border: "1px solid rgba(255,255,255,0.07)",
-                }}
-              >
-                <div
-                  style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}
-                >
-                  Total P&amp;L
+                <div style={{ marginTop: 6, fontSize: 12, color: "#94a3b8" }}>
+                  Invested{" "}
+                  <span style={{ ...numberStyle, color: "#cbd5e1" }}>
+                    {formatCurrency(summary.totalInvested)}
+                  </span>
                 </div>
-                <div
-                  style={{
-                    ...numberStyle,
-                    fontSize: 18,
-                    fontWeight: 700,
-                    color: loading ? "#94a3b8" : pnlColor(summary.totalPnl),
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  {loading ? (
-                    <span
-                      className="animate-pulse"
+              </div>
+
+              {/* 3. Today's Top Movers */}
+              {(() => {
+                const movers = holdings
+                  .map((h) => {
+                    const sym = String(
+                      h.ticker || h.schemeName || h.bankName || "—",
+                    ).replace(".NS", "");
+                    const cur = Number(h.currentValue || 0);
+                    const dc = Number(h.dayChange || 0);
+                    const pct =
+                      h.dayChangePercent != null
+                        ? Number(h.dayChangePercent)
+                        : cur > 0 && dc !== 0
+                          ? (dc / (cur - dc || cur)) * 100
+                          : Number(h.pnlPercent || 0);
+                    return { sym, pct };
+                  })
+                  .filter((m) => Number.isFinite(m.pct));
+                const sorted = [...movers].sort((a, b) => b.pct - a.pct);
+                const topGainer = sorted[0];
+                const topLoser = sorted[sorted.length - 1];
+                return (
+                  <div
+                    style={{
+                      padding: "1rem 1.1rem",
+                      borderRadius: "0.9rem",
+                      backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                    }}
+                  >
+                    <div
                       style={{
-                        display: "inline-block",
-                        width: 80,
-                        height: 20,
-                        backgroundColor: "rgba(255,255,255,0.07)",
-                        borderRadius: 4,
+                        fontSize: 11,
+                        color: "#94a3b8",
+                        marginBottom: 8,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.08em",
+                        fontWeight: 500,
                       }}
-                    />
-                  ) : (
-                    <>
-                      <span>{formatCurrency(summary.totalPnl)}</span>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          padding: "2px 7px",
-                          borderRadius: "999px",
-                          backgroundColor:
-                            (summary.totalPnl ?? 0) >= 0
-                              ? "rgba(34,197,94,0.14)"
-                              : "rgba(239,68,68,0.14)",
-                        }}
-                      >
-                        {(summary.totalPnlPercent ?? 0) >= 0 ? "+" : ""}
-                        {(summary.totalPnlPercent ?? 0).toFixed(2)}%
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-              {/* Today's P&L */}
-              <div
-                style={{
-                  padding: "0.85rem 1rem",
-                  borderRadius: "0.85rem",
-                  backgroundColor: "rgba(15, 23, 42, 0.75)",
-                  border: "1px solid rgba(255,255,255,0.07)",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "#94a3b8",
-                    marginBottom: 6,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.05em",
-                    fontWeight: 600,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  Today&apos;s P&amp;L
-                </div>
-                <div
-                  style={{
-                    ...numberStyle,
-                    fontSize: 18,
-                    fontWeight: 700,
-                    color: loading ? "#94a3b8" : pnlColor(totalDayChange),
-                  }}
-                >
-                  {loading ? (
-                    <span
-                      className="animate-pulse"
-                      style={{
-                        display: "inline-block",
-                        width: 80,
-                        height: 20,
-                        backgroundColor: "rgba(255,255,255,0.07)",
-                        borderRadius: 4,
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <span className="pnl-arrow">
-                        {isDayPositive ? "▲" : "▼"}
-                      </span>{" "}
-                      <span className="pnl-sign">
-                        {isDayPositive ? "+" : "−"}
-                      </span>{" "}
-                      {formatCurrency(Math.abs(totalDayChange))}
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-            {!loading && summary.totalCurrentValue > 0 && (() => {
-              const stocksVal = stockHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
-              const mfVal = mfHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
-              const fdVal = fdHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
-              const totalVal = stocksVal + mfVal + fdVal || summary.totalCurrentValue;
-              const stocksPct = (stocksVal / totalVal) * 100;
-              const mfPct = (mfVal / totalVal) * 100;
-              const fdPct = (fdVal / totalVal) * 100;
-              return (
-                <div style={{ marginTop: "1rem", paddingTop: "0.85rem", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.45rem", fontSize: 11, color: "#94a3b8" }}>
-                    <span style={{ fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Asset Allocation</span>
-                    <div style={{ display: "flex", gap: "0.9rem", flexWrap: "wrap" }}>
+                    >
+                      Top Movers
+                    </div>
+                    {loading || sorted.length === 0 ? (
+                      <div style={{ fontSize: 13, color: "#94a3b8" }}>—</div>
+                    ) : (
+                      <div style={{ display: "grid", gap: 6 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            fontSize: 13,
+                          }}
+                        >
+                          <span style={{ ...numberStyle, fontWeight: 600, color: "#f8fafc" }}>
+                            {topGainer.sym}
+                          </span>
+                          <span style={{ ...numberStyle, fontWeight: 600, color: "#6ee7b7" }}>
+                            ▲ {topGainer.pct >= 0 ? "+" : ""}
+                            {topGainer.pct.toFixed(2)}%
+                          </span>
+                        </div>
+                        {topLoser && topLoser.sym !== topGainer.sym && (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              fontSize: 12.5,
+                            }}
+                          >
+                            <span style={{ ...numberStyle, fontWeight: 500, color: "#cbd5e1" }}>
+                              {topLoser.sym}
+                            </span>
+                            <span
+                              style={{
+                                ...numberStyle,
+                                fontWeight: 500,
+                                color: topLoser.pct >= 0 ? "#6ee7b7" : "#fb7185",
+                              }}
+                            >
+                              {topLoser.pct >= 0 ? "▲ +" : "▼ "}
+                              {topLoser.pct.toFixed(2)}%
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* 4. Asset Mix */}
+              {(() => {
+                const stocksVal = stockHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+                const mfVal = mfHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+                const fdVal = fdHoldings.reduce((acc, h) => acc + (Number(h.currentValue) || 0), 0);
+                const totalVal = stocksVal + mfVal + fdVal || summary.totalCurrentValue || 1;
+                const stocksPct = (stocksVal / totalVal) * 100;
+                const mfPct = (mfVal / totalVal) * 100;
+                const fdPct = (fdVal / totalVal) * 100;
+                return (
+                  <div
+                    style={{
+                      padding: "1rem 1.1rem",
+                      borderRadius: "0.9rem",
+                      backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                    }}
+                  >
+                    <div
+                      style={{ fontSize: 11, color: "#94a3b8", marginBottom: 12, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 500 }}
+                    >
+                      Asset Mix
+                    </div>
+                    <div style={{ display: "flex", height: 7, borderRadius: "999px", overflow: "hidden", backgroundColor: "rgba(255,255,255,0.06)", gap: "2px" }}>
+                      {stocksPct > 0 && <div style={{ width: `${stocksPct}%`, backgroundColor: "#f97316" }} />}
+                      {mfPct > 0 && <div style={{ width: `${mfPct}%`, backgroundColor: "#3b82f6" }} />}
+                      {fdPct > 0 && <div style={{ width: `${fdPct}%`, backgroundColor: "#10b981" }} />}
+                    </div>
+                    <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: 12, fontSize: 11, color: "#cbd5e1" }}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#f97316" }} />
-                        Stocks {stocksPct.toFixed(1)}%
+                        <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: "#f97316" }} />
+                        NSE <span style={{ ...numberStyle, color: "#94a3b8" }}>{stocksPct.toFixed(1)}%</span>
                       </span>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#8b5cf6" }} />
-                        Mutual Funds {mfPct.toFixed(1)}%
+                        <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: "#3b82f6" }} />
+                        MF <span style={{ ...numberStyle, color: "#94a3b8" }}>{mfPct.toFixed(1)}%</span>
                       </span>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#10b981" }} />
-                        Fixed Deposits {fdPct.toFixed(1)}%
+                        <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: "#10b981" }} />
+                        FD <span style={{ ...numberStyle, color: "#94a3b8" }}>{fdPct.toFixed(1)}%</span>
                       </span>
                     </div>
                   </div>
-                  <div style={{ display: "flex", height: 7, borderRadius: "999px", overflow: "hidden", backgroundColor: "rgba(255,255,255,0.06)", gap: "2px" }}>
-                    {stocksPct > 0 && <div style={{ width: `${stocksPct}%`, backgroundColor: "#f97316" }} />}
-                    {mfPct > 0 && <div style={{ width: `${mfPct}%`, backgroundColor: "#8b5cf6" }} />}
-                    {fdPct > 0 && <div style={{ width: `${fdPct}%`, backgroundColor: "#10b981" }} />}
-                  </div>
-                </div>
-              );
-            })()}
+                );
+              })()}
+            </div>
           </div>
         </div>
 
-        {/* ── MAIN TABBED CARD ── */}
-        <div style={{ ...cardStyle, padding: "1rem" }}>
-          {/* Top tab bar */}
+        {/* ── HOLDINGS SECTION (FULL WIDTH) ── */}
+        <div style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
           <div
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               flexWrap: "wrap",
-              gap: "0.5rem",
-              marginBottom: "1rem",
-              paddingBottom: "10px",
-              borderBottom: "1px solid #1e293b",
+              gap: "0.75rem",
+              padding: "0.9rem 1.25rem",
+              borderBottom: "1px solid rgba(255,255,255,0.08)",
             }}
           >
-            <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-              {["Holdings", "Watchlist", "News"].map((tab) =>
-                tabPill(tab, dashTab === tab, () => setDashTab(tab)),
-              )}
-            </div>
-            <div>{contextBtn()}</div>
-          </div>
-
-          {/* ── HOLDINGS TAB ── */}
-          {dashTab === "Holdings" && (
-            <>
-              {/* Sub-tab bar */}
-              <div
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <TrendingUp size={16} style={{ color: "#fdba74" }} />
+              <span
                 style={{
-                  display: "flex",
-                  gap: "0.4rem",
-                  marginBottom: "1rem",
-                  flexWrap: "wrap",
+                  fontSize: "0.9rem",
+                  fontWeight: 600,
+                  color: "#f8fafc",
+                  letterSpacing: "-0.01em",
                 }}
               >
-                {[
-                  {
-                    label: "Stocks",
-                    count: stockHoldings.length,
-                    accent: "#f97316",
-                  },
-                  {
-                    label: "Mutual Funds",
-                    count: mfHoldings.length,
-                    accent: "#8b5cf6",
-                  },
-                  { label: "FD", count: fdHoldings.length, accent: "#10b981" },
-                ].map(({ label, count, accent }) => (
+                Holdings ({holdings.length})
+              </span>
+              <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>
+                · Stocks, Mutual Funds &amp; FDs
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+              }}
+            >
+              {[
+                { key: "All", label: "All" },
+                { key: "Stocks", label: "NSE Stocks" },
+                { key: "Mutual Funds", label: "Mutual Funds" },
+                { key: "FD", label: "Fixed Deposits" },
+              ].map(({ key, label }) => {
+                const active = holdingsSubTab === key;
+                return (
                   <button
-                    key={label}
-                    onClick={() => setHoldingsSubTab(label)}
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setHoldingsSubTab(key);
+                      setShowAllHoldings(false);
+                    }}
                     style={{
-                      ...buttonBaseStyle,
-                      backgroundColor:
-                        holdingsSubTab === label ? accent : "#1e293b",
-                      color: holdingsSubTab === label ? "#fff" : "#94a3b8",
-                      border:
-                        holdingsSubTab === label
-                          ? "none"
-                          : "1px solid rgba(255,255,255,0.08)",
+                      borderRadius: "8px",
+                      padding: "5px 10px",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      border: active
+                        ? "1px solid rgba(251,146,60,0.4)"
+                        : "1px solid transparent",
+                      backgroundColor: active
+                        ? "rgba(251,146,60,0.16)"
+                        : "transparent",
+                      color: active ? "#fdba74" : "#94a3b8",
+                      transition: "all 0.15s",
                     }}
                   >
                     {label}
-                    <span
-                      style={{
-                        backgroundColor:
-                          holdingsSubTab === label
-                            ? "rgba(0,0,0,0.25)"
-                            : "rgba(255,255,255,0.08)",
-                        borderRadius: 10,
-                        padding: "1px 7px",
-                        fontSize: 11,
-                        marginLeft: 2,
-                      }}
-                    >
-                      {count}
-                    </span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
+              {holdingsActionBtn()}
+            </div>
+          </div>
 
-              <div>
-                {/* ── STOCKS ── */}
-                {holdingsSubTab === "Stocks" && (
-                  <>
-                    {stockHoldings.length > 0 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: "0.75rem",
-                          marginBottom: "0.85rem",
-                        }}
-                      >
-                        <input
-                          type="text"
-                          value={stockSearch}
-                          onChange={(e) => setStockSearch(e.target.value)}
-                          placeholder="Filter stocks by ticker (e.g. RELIANCE)..."
-                          style={{
-                            ...inputStyle,
-                            maxWidth: "280px",
-                            padding: "0.45rem 0.85rem",
-                            fontSize: "12.5px",
-                          }}
-                        />
-                        <div style={{ fontSize: 12, color: "#64748b" }}>
-                          Showing{" "}
-                          {
-                            stockHoldings.filter((h) =>
-                              !stockSearch.trim()
-                                ? true
-                                : String(h.ticker || "")
-                                    .toLowerCase()
-                                    .includes(stockSearch.trim().toLowerCase()),
-                            ).length
-                          }{" "}
-                          of {stockHoldings.length} stocks
-                        </div>
-                      </div>
-                    )}
-
-                    {error && !showAddForm && (
-                      <div
-                        style={{
-                          color: "#ef4444",
-                          fontSize: 13,
-                          marginBottom: "0.75rem",
-                        }}
-                      >
-                        {error}
-                      </div>
-                    )}
-
-                    {/* Table */}
+          <div style={{ padding: 0 }}>
+            {(() => {
+              const filteredList =
+                holdingsSubTab === "Stocks"
+                  ? stockHoldings
+                  : holdingsSubTab === "Mutual Funds"
+                    ? mfHoldings
+                    : holdingsSubTab === "FD"
+                      ? fdHoldings
+                      : holdings;
+              return (
+                <div style={{ overflowX: "auto" }}>
+                  {error && !showAddForm && (
                     <div
                       style={{
-                        overflowX: "auto",
-                        WebkitOverflowScrolling: "touch",
-                        width: "100%",
-                        maxWidth: "calc(100vw - 2rem)",
+                        color: "#fb7185",
+                        fontSize: 13,
+                        padding: "0.75rem 1.25rem 0",
                       }}
                     >
-                      <table
-                        className="holdings-table"
-                        style={{
-                          width: "100%",
-                          borderCollapse: "collapse",
-                          minWidth: "600px",
-                        }}
-                      >
-                        <thead>
-                          <tr>
-                            <th>Ticker</th>
-                            <th>Qty</th>
-                            <th>Buy Price</th>
-                            <th>Cur. Price</th>
-                            <th className="mobile-hide-col">Invested</th>
-                            <th className="mobile-hide-col">Cur. Value</th>
-                            <th>P&amp;L</th>
-                            <th>P&amp;L%</th>
-                            <th></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {loading ? (
-                            [1, 2, 3].map(skeletonRow)
-                          ) : stockHoldings.length === 0 ? (
-                            <tr>
+                      {error}
+                    </div>
+                  )}
+                  {loading ? (
+                    <div style={{ padding: "2rem 1.25rem", color: "#94a3b8", fontSize: 13 }}>
+                      Loading holdings...
+                    </div>
+                  ) : filteredList.length === 0 ? (
+                    <div style={{ padding: "2rem 1.25rem", color: "#94a3b8", fontSize: 13 }}>
+                      No {holdingsSubTab === "All" ? "holdings" : holdingsSubTab.toLowerCase()} yet. Click the add button above to get started.
+                    </div>
+                  ) : (
+                    <table
+                      style={{
+                        width: "100%",
+                        tableLayout: "fixed",
+                        borderCollapse: "collapse",
+                        textAlign: "left",
+                        fontSize: "13px",
+                        minWidth: "780px",
+                      }}
+                    >
+                      <thead>
+                        <tr
+                          style={{
+                            borderBottom: "1px solid rgba(255,255,255,0.06)",
+                            fontSize: "11px",
+                            fontWeight: 500,
+                            textTransform: "uppercase",
+                            letterSpacing: "0.07em",
+                            color: "#94a3b8",
+                          }}
+                        >
+                          <th style={{ width: "22%", padding: "0.75rem 1.25rem" }}>Ticker</th>
+                          <th style={{ width: "8%", padding: "0.75rem 0.75rem", textAlign: "right" }}>Qty</th>
+                          <th style={{ width: "11%", padding: "0.75rem 0.75rem", textAlign: "right" }}>Buy Price</th>
+                          <th style={{ width: "11%", padding: "0.75rem 0.75rem", textAlign: "right" }}>Cur. Price</th>
+                          <th style={{ width: "12%", padding: "0.75rem 0.75rem", textAlign: "right" }}>Invested</th>
+                          <th style={{ width: "12%", padding: "0.75rem 0.75rem", textAlign: "right" }}>Cur. Value</th>
+                          <th style={{ width: "13%", padding: "0.75rem 0.75rem", textAlign: "right" }}>P&amp;L</th>
+                          <th style={{ width: "11%", padding: "0.75rem 1.25rem", textAlign: "right" }}>P&amp;L%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(showAllHoldings ? filteredList : filteredList.slice(0, 6)).map((h) => {
+                          const symbol = String(
+                            h.ticker || h.schemeName || h.bankName || "HOLDING",
+                          ).replace(".NS", "");
+                          const rawSub =
+                            h.name ||
+                            h.schemeName ||
+                            h.bankName ||
+                            TICKER_FULL_NAME[symbol.toUpperCase()] ||
+                            "";
+                          const showSub =
+                            rawSub &&
+                            rawSub.toUpperCase() !== symbol.toUpperCase() &&
+                            rawSub !== "NSE Stocks" &&
+                            rawSub !== "NSE";
+                          const qtyVal =
+                            h.assetType === "fd"
+                              ? 1
+                              : formatNumber(h.quantity ?? h.units ?? 0);
+                          const buyVal =
+                            h.assetType === "fd"
+                              ? h.principal ?? h.invested ?? 0
+                              : h.buyPrice ?? h.buyNav ?? 0;
+                          const curPriceVal =
+                            h.assetType === "fd"
+                              ? h.currentValue ?? 0
+                              : h.currentPrice ?? h.currentNav ?? h.buyPrice ?? 0;
+                          const investedVal = h.invested ?? h.principal ?? 0;
+                          const curVal = h.currentValue ?? 0;
+                          const pnlAmt = Number(h.pnl ?? curVal - investedVal);
+                          const pnlPct = Number(h.pnlPercent ?? 0);
+                          const isGain = pnlPct >= 0;
+                          return (
+                            <tr
+                              key={h.id}
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`Inspect or edit ${symbol}`}
+                              onClick={() => {
+                                if (h.assetType === "mutual_fund") {
+                                  openMfDrawer(h);
+                                } else {
+                                  setEditTarget(h);
+                                  setEditForm({
+                                    buyPrice: String(buyVal),
+                                    qty: String(h.quantity ?? h.units ?? 1),
+                                    buyDate: h.buyDate || "",
+                                  });
+                                  setEditError("");
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.currentTarget.click();
+                                }
+                              }}
+                              title="Click to inspect, edit, or delete"
+                              style={{
+                                borderBottom: "1px solid rgba(255,255,255,0.05)",
+                                cursor: "pointer",
+                                transition: "background-color 0.15s",
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.backgroundColor =
+                                  "rgba(255,255,255,0.035)";
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.backgroundColor =
+                                  "transparent";
+                              }}
+                            >
+                              <td style={{ padding: "0.85rem 1.25rem" }}>
+                                <div
+                                  style={{
+                                    ...numberStyle,
+                                    fontSize: "15px",
+                                    fontWeight: 600,
+                                    color: "#f8fafc",
+                                    letterSpacing: "-0.01em",
+                                  }}
+                                >
+                                  {symbol}
+                                </div>
+                                {showSub && (
+                                  <div
+                                    style={{
+                                      fontSize: "11.5px",
+                                      color: "#94a3b8",
+                                      marginTop: "2px",
+                                    }}
+                                  >
+                                    {rawSub}
+                                  </div>
+                                )}
+                              </td>
                               <td
-                                colSpan={9}
                                 style={{
-                                  textAlign: "center",
-                                  padding: "2.5rem",
-                                  color: "#64748b",
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  color: "#cbd5e1",
                                 }}
                               >
-                                No stock holdings yet. Click &quot;+ Add
-                                Stock&quot; to get started.
+                                {qtyVal}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  color: "#94a3b8",
+                                }}
+                              >
+                                {formatCurrency(buyVal)}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  color: "#cbd5e1",
+                                }}
+                              >
+                                {formatCurrency(curPriceVal)}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  color: "#94a3b8",
+                                }}
+                              >
+                                {formatCurrency(investedVal)}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "13px",
+                                  fontWeight: 600,
+                                  color: "#f8fafc",
+                                }}
+                              >
+                                {formatCurrency(curVal)}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 0.75rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  fontWeight: 500,
+                                  color: isGain ? "#6ee7b7" : "#fb7185",
+                                }}
+                              >
+                                {pnlAmt >= 0 ? "+" : ""}
+                                {formatCurrency(pnlAmt)}
+                              </td>
+                              <td
+                                style={{
+                                  ...numberStyle,
+                                  padding: "0.85rem 1.25rem",
+                                  textAlign: "right",
+                                  fontSize: "12.5px",
+                                  fontWeight: 500,
+                                  color: isGain ? "#6ee7b7" : "#fb7185",
+                                }}
+                              >
+                                {isGain ? "+" : ""}
+                                {pnlPct.toFixed(2)}%
                               </td>
                             </tr>
-                          ) : (
-                            stockHoldings
-                              .filter((h) =>
-                                !stockSearch.trim()
-                                  ? true
-                                  : String(h.ticker || "")
-                                      .toLowerCase()
-                                      .includes(stockSearch.trim().toLowerCase()),
-                              )
-                              .map((h) => (
-                              <tr
-                                key={h.id}
-                                className="holding-row"
-                              >
-                                <td
-                                  data-label="Ticker"
-                                  style={{
-                                    fontWeight: 700,
-                                    color: "#f97316",
-                                    fontSize: "15px",
-                                  }}
-                                >
-                                  {h.ticker.replace(".NS", "")}
-                                </td>
-                                <td
-                                  data-label="Qty"
-                                  style={{ color: "#f8fafc" }}
-                                >
-                                  {formatNumber(h.quantity)}
-                                </td>
-                                <td
-                                  data-label="Buy"
-                                  style={{ color: "#94a3b8" }}
-                                >
-                                  {formatCurrency(h.buyPrice)}
-                                </td>
-                                <td
-                                  data-label="Price"
-                                  style={{ color: "#f8fafc" }}
-                                >
-                                  {formatCurrency(h.currentPrice)}
-                                </td>
-                                <td
-                                  data-label="Invested"
-                                  className="mobile-hide-col"
-                                  style={{ color: "#94a3b8" }}
-                                >
-                                  {formatCurrency(h.invested)}
-                                </td>
-                                <td
-                                  data-label="Value"
-                                  className="mobile-hide-col"
-                                  style={{ color: "#f8fafc" }}
-                                >
-                                  {formatCurrency(h.currentValue)}
-                                </td>
-                                <td
-                                  data-label="P&L"
-                                  style={{
-                                    color: pnlColor(h.pnl),
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  <span className="pnl-arrow">
-                                    {h.pnl >= 0 ? "▲" : "▼"}
-                                  </span>{" "}
-                                  <span className="pnl-sign">
-                                    {h.pnl >= 0 ? "+" : "−"}
-                                  </span>{" "}
-                                  {formatCurrency(Math.abs(h.pnl ?? 0))}
-                                </td>
-                                <td
-                                  data-label="P&L%"
-                                  style={{
-                                    color: pnlColor(h.pnlPercent),
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  <span className="pnl-arrow">
-                                    {(h.pnlPercent ?? 0) >= 0 ? "▲" : "▼"}
-                                  </span>{" "}
-                                  <span className="pnl-sign">
-                                    {(h.pnlPercent ?? 0) >= 0 ? "+" : "−"}
-                                  </span>{" "}
-                                  {Math.abs(h.pnlPercent ?? 0).toFixed(2)}%
-                                </td>
-                                <td data-label="Actions">
-                                  <div style={{ display: "flex", gap: 4 }}>
-                                    <button
-                                      title="Edit"
-                                      onClick={() => {
-                                        setEditTarget(h);
-                                        setEditForm({
-                                          buyPrice: String(h.buyPrice),
-                                          qty: String(h.quantity),
-                                          buyDate: h.buyDate || "",
-                                        });
-                                        setEditError("");
-                                      }}
-                                      style={{
-                                        ...buttonBaseStyle,
-                                        padding: "4px 9px",
-                                        fontSize: 13,
-                                        backgroundColor:
-                                          "rgba(255,255,255,0.07)",
-                                        color: "#94a3b8",
-                                        borderRadius: "0.5rem",
-                                      }}
-                                    >
-                                      ✏
-                                    </button>
-                                    <button
-                                      title="Delete"
-                                      onClick={() => setDeleteTarget(h)}
-                                      style={{
-                                        ...buttonBaseStyle,
-                                        padding: "4px 9px",
-                                        fontSize: 13,
-                                        backgroundColor: "rgba(239,68,68,0.12)",
-                                        color: "#ef4444",
-                                        borderRadius: "0.5rem",
-                                      }}
-                                    >
-                                      🗑
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                  {!loading && filteredList.length > 6 && (
+                    <div
+                      style={{
+                        borderTop: "1px solid rgba(255,255,255,0.06)",
+                        padding: "0.75rem 1.25rem",
+                        display: "flex",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setShowAllHoldings((v) => !v)}
+                        style={{
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          color: "#e2e8f0",
+                          borderRadius: "999px",
+                          padding: "5px 16px",
+                          fontSize: "12px",
+                          fontWeight: 500,
+                          cursor: "pointer",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        {showAllHoldings
+                          ? "Show less ↑"
+                          : `Show all ${filteredList.length} holdings ↓`}
+                      </button>
                     </div>
-                  </>
-                )}
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
 
-                {/* ── MUTUAL FUNDS ── */}
-                {holdingsSubTab === "Mutual Funds" && (
-                  <>
-                    {/* MF Cards */}
-                    {mfHoldings.length === 0 ? (
-                      <div
-                        style={{
-                          textAlign: "center",
-                          padding: "3rem",
-                          color: "#64748b",
-                        }}
-                      >
-                        <div style={{ fontSize: 40, marginBottom: 8 }}>🏦</div>
-                        No mutual funds yet. Click &quot;+ Add MF&quot; to get
-                        started.
-                      </div>
-                    ) : (
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
-                          gap: "0.85rem",
-                        }}
-                      >
-                        {mfHoldings.map((h) => (
-                          <div
-                            key={h.id}
-                            onClick={(e) => {
-                              if (e.target.closest("button")) return;
-                              openMfDrawer(h);
-                            }}
-                            style={{
-                              backgroundColor: "#0f172a",
-                              border: "1px solid rgba(139,92,246,0.2)",
-                              borderLeft: "3px solid #8b5cf6",
-                              borderRadius: "0.75rem",
-                              padding: "0.9rem 1rem",
-                              cursor: "pointer",
-                              transition: "border-color 0.15s",
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.borderColor =
-                                "rgba(139,92,246,0.5)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.borderColor =
-                                "rgba(139,92,246,0.2)";
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "flex-start",
-                                flexWrap: "wrap",
-                                gap: 6,
-                              }}
-                            >
-                              <div>
-                                <div
-                                  style={{
-                                    fontWeight: 700,
-                                    color: "#f8fafc",
-                                    fontSize: 14,
-                                  }}
-                                >
-                                  {h.schemeName || h.ticker}
-                                </div>
-                                <div
-                                  style={{
-                                    fontSize: 12,
-                                    color: "#64748b",
-                                    marginTop: 2,
-                                  }}
-                                >
-                                  {formatNumber(h.quantity)} units · NAV{" "}
-                                  {formatCurrency(h.currentPrice)}
-                                </div>
-                              </div>
-                              <div
-                                style={{
-                                  display: "flex",
-                                  gap: 6,
-                                  alignItems: "center",
-                                }}
-                              >
-                                <div style={{ textAlign: "right" }}>
-                                  <div
-                                    style={{
-                                      fontSize: 15,
-                                      fontWeight: 700,
-                                      color: "#f8fafc",
-                                    }}
-                                  >
-                                    {formatCurrency(h.currentValue)}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 12,
-                                      color: pnlColor(h.pnl),
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    {h.pnl >= 0 ? "+" : ""}
-                                    {formatCurrency(h.pnl)} (
-                                    {(h.pnlPercent ?? 0).toFixed(2)}%)
-                                  </div>
-                                </div>
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    gap: 4,
-                                  }}
-                                >
-                                  <button
-                                    title="Edit"
-                                    onClick={() => {
-                                      setEditTarget(h);
-                                      setEditForm({
-                                        buyPrice: String(h.buyPrice),
-                                        qty: String(h.quantity),
-                                        buyDate: h.buyDate || "",
-                                      });
-                                      setEditError("");
-                                    }}
-                                    style={{
-                                      ...buttonBaseStyle,
-                                      padding: "4px 9px",
-                                      fontSize: 12,
-                                      backgroundColor: "rgba(255,255,255,0.07)",
-                                      color: "#94a3b8",
-                                      borderRadius: "0.5rem",
-                                    }}
-                                  >
-                                    ✏
-                                  </button>
-                                  <button
-                                    title="Delete"
-                                    onClick={() => setDeleteTarget(h)}
-                                    style={{
-                                      ...buttonBaseStyle,
-                                      padding: "4px 9px",
-                                      fontSize: 12,
-                                      backgroundColor: "rgba(239,68,68,0.12)",
-                                      color: "#ef4444",
-                                      borderRadius: "0.5rem",
-                                    }}
-                                  >
-                                    🗑
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                            <div
-                              style={{
-                                marginTop: "0.5rem",
-                                display: "flex",
-                                gap: "1.5rem",
-                                fontSize: 12,
-                                color: "#64748b",
-                              }}
-                            >
-                              <span>
-                                Invested:{" "}
-                                <span style={{ color: "#94a3b8" }}>
-                                  {formatCurrency(h.invested)}
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* ── FD ── */}
-                {holdingsSubTab === "FD" && (
-                  <>
-                    {/* FD Cards */}
-                    {fdHoldings.length === 0 ? (
-                      <div
-                        style={{
-                          textAlign: "center",
-                          padding: "3rem",
-                          color: "#64748b",
-                        }}
-                      >
-                        <div style={{ fontSize: 40, marginBottom: 8 }}>💰</div>
-                        No FDs yet. Click &quot;+ Add FD&quot; to get started.
-                      </div>
-                    ) : (
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
-                          gap: "0.85rem",
-                        }}
-                      >
-                        {fdHoldings.map((h) => (
-                          <div
-                            key={h.id}
-                            style={{
-                              backgroundColor: "#0f172a",
-                              border: "1px solid rgba(16,185,129,0.2)",
-                              borderLeft: "3px solid #10b981",
-                              borderRadius: "0.75rem",
-                              padding: "0.9rem 1rem",
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "flex-start",
-                                flexWrap: "wrap",
-                                gap: 6,
-                              }}
-                            >
-                              <div>
-                                <div
-                                  style={{
-                                    fontWeight: 700,
-                                    color: "#f8fafc",
-                                    fontSize: 15,
-                                  }}
-                                >
-                                  {h.ticker}
-                                </div>
-                                <div
-                                  style={{
-                                    fontSize: 12,
-                                    color: "#10b981",
-                                    marginTop: 2,
-                                  }}
-                                >
-                                  {h.fdRate ?? "—"}% p.a.
-                                </div>
-                              </div>
-                              <div
-                                style={{
-                                  display: "flex",
-                                  gap: 8,
-                                  alignItems: "center",
-                                }}
-                              >
-                                <div style={{ textAlign: "right" }}>
-                                  <div
-                                    style={{
-                                      fontSize: 15,
-                                      fontWeight: 700,
-                                      color: "#f8fafc",
-                                    }}
-                                  >
-                                    {formatCurrency(h.currentValue)}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 12,
-                                      color: "#10b981",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    +{formatCurrency(h.pnl)} interest
-                                  </div>
-                                </div>
-                                <button
-                                  title="Delete"
-                                  onClick={() => setDeleteTarget(h)}
-                                  style={{
-                                    ...buttonBaseStyle,
-                                    padding: "4px 9px",
-                                    fontSize: 12,
-                                    backgroundColor: "rgba(239,68,68,0.12)",
-                                    color: "#ef4444",
-                                    borderRadius: "0.5rem",
-                                  }}
-                                >
-                                  🗑
-                                </button>
-                              </div>
-                            </div>
-                            <div
-                              style={{
-                                marginTop: "0.5rem",
-                                display: "flex",
-                                gap: "1.5rem",
-                                fontSize: 12,
-                                color: "#64748b",
-                              }}
-                            >
-                              <span>
-                                Principal:{" "}
-                                <span style={{ color: "#94a3b8" }}>
-                                  {formatCurrency(h.buyPrice)}
-                                </span>
-                              </span>
-                              {h.buyDate && (
-                                <span>
-                                  From:{" "}
-                                  <span style={{ color: "#94a3b8" }}>
-                                    {h.buyDate}
-                                  </span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
+        {/* ── WATCHLIST + TOP NEWS SIDE-BY-SIDE ── */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* ── WATCHLIST CARD ── */}
+          <div
+            className="lg:col-span-5"
+            style={{ ...cardStyle, padding: "1.15rem" }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "0.5rem",
+                marginBottom: "0.9rem",
+                paddingBottom: "10px",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Bookmark size={16} style={{ color: "#fdba74" }} />
+                <span
+                  style={{
+                    fontSize: "0.95rem",
+                    fontWeight: 600,
+                    color: "#f8fafc",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Watchlist
+                </span>
               </div>
-            </>
-          )}
-
-          {/* ── WATCHLIST TAB ── */}
-          {dashTab === "Watchlist" && (
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "2px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(255,255,255,0.1)",
+                    backgroundColor: "rgba(0,0,0,0.3)",
+                    padding: "2px",
+                  }}
+                >
+                  {["Stocks", "Mutual Funds"].map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setWatchlistSubTab(sub)}
+                      style={{
+                        background:
+                          watchlistSubTab === sub
+                            ? "rgba(255,255,255,0.12)"
+                            : "transparent",
+                        color: watchlistSubTab === sub ? "#f8fafc" : "#94a3b8",
+                        borderRadius: "6px",
+                        padding: "3px 10px",
+                        fontSize: "11px",
+                        fontWeight: 500,
+                        border: "none",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+                {watchlistActionBtn()}
+              </div>
+            </div>
             <>
-              <div
-                style={{
-                  display: "flex",
-                  gap: "6px",
-                  marginBottom: "0.85rem",
-                  alignItems: "center",
-                }}
-              >
-                {["Stocks", "Mutual Funds"].map((sub) => (
-                  <button
-                    key={sub}
-                    type="button"
-                    onClick={() => setWatchlistSubTab(sub)}
-                    style={{
-                      background:
-                        watchlistSubTab === sub
-                          ? sub === "Mutual Funds"
-                            ? "#8b5cf6"
-                            : "#f97316"
-                          : "#1e293b",
-                      color: watchlistSubTab === sub ? "white" : "#94a3b8",
-                      borderRadius: "20px",
-                      padding: "5px 14px",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      border: "none",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                    }}
-                  >
-                    {sub}
-                  </button>
-                ))}
-              </div>
 
               <div>
                 {watchlistSubTab === "Stocks" && (
@@ -2015,9 +1935,9 @@ export default function DashboardPage() {
                                 style={{
                                   margin: 0,
                                   color: "#f8fafc",
-                                  fontSize: "0.95rem",
+                                  fontSize: "0.9rem",
                                   fontWeight: 600,
-                                  fontFamily: "'Barlow Condensed', sans-serif",
+                                  ...numberStyle,
                                 }}
                               >
                                 {item.currentPrice
@@ -2028,15 +1948,16 @@ export default function DashboardPage() {
                                 <p
                                   style={{
                                     margin: 0,
-                                    fontSize: "0.75rem",
+                                    fontSize: "0.72rem",
+                                    ...numberStyle,
                                     color:
                                       Number(item.changePct) >= 0
-                                        ? "#22c55e"
-                                        : "#ef4444",
+                                        ? "#6ee7b7"
+                                        : "#fb7185",
                                   }}
                                 >
-                                  {Number(item.changePct) >= 0 ? "▲" : "▼"}{" "}
-                                  {Math.abs(Number(item.changePct)).toFixed(2)}%
+                                  {Number(item.changePct) >= 0 ? "+" : ""}
+                                  {Number(item.changePct).toFixed(2)}%
                                 </p>
                               )}
                             </div>
@@ -2278,51 +2199,41 @@ export default function DashboardPage() {
                 )}
               </div>
             </>
-          )}
+          </div>
 
-          {/* ── NEWS TAB ── */}
-          {dashTab === "News" && (
-            <>
-              {/* Category pills */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "0.4rem",
-                  marginBottom: "1rem",
-                  flexWrap: "wrap",
-                }}
-              >
-                {[
-                  { label: "All", value: "all" },
-                  { label: "Market", value: "market" },
-                  { label: "Banking", value: "banking" },
-                  { label: "IT", value: "it" },
-                  { label: "Economy", value: "economy" },
-                ].map((cat) => (
-                  <button
-                    key={cat.value}
-                    onClick={() => {
-                      setNewsCategory(cat.value);
-                      setNewsArticles([]);
-                      fetchNews(cat.value);
-                    }}
-                    style={{
-                      ...buttonBaseStyle,
-                      backgroundColor:
-                        newsCategory === cat.value ? "#f97316" : "#1e293b",
-                      color: newsCategory === cat.value ? "#fff" : "#94a3b8",
-                      border:
-                        newsCategory === cat.value
-                          ? "none"
-                          : "1px solid rgba(255,255,255,0.08)",
-                      textTransform: "capitalize",
-                    }}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
+          {/* ── TOP NEWS CARD ── */}
+          <div
+            className="lg:col-span-7"
+            style={{ ...cardStyle, padding: "1.15rem" }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "0.5rem",
+                marginBottom: "0.9rem",
+                paddingBottom: "10px",
+                borderBottom: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Newspaper size={16} style={{ color: "#fdba74" }} />
+                <span
+                  style={{
+                    fontSize: "0.95rem",
+                    fontWeight: 600,
+                    color: "#f8fafc",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Portfolio &amp; Market News
+                </span>
               </div>
-
+              <div>{newsActionBtn()}</div>
+            </div>
+            <>
               {newsLoading ? (
                 <div style={{ display: "grid", gap: "0.5rem" }}>
                   {[1, 2, 3, 4].map((i) => (
@@ -2370,8 +2281,8 @@ export default function DashboardPage() {
                   No news articles found.
                 </div>
               ) : (
-                <div style={{ display: "grid", gap: "0.5rem" }}>
-                  {newsArticles.map((article, i) => (
+                <div style={{ display: "grid", gap: "0.6rem" }}>
+                  {newsArticles.slice(0, 3).map((article, i) => (
                     <div
                       key={i}
                       onClick={() =>
@@ -2379,141 +2290,111 @@ export default function DashboardPage() {
                         window.open(article.url, "_blank", "noreferrer")
                       }
                       style={{
-                        backgroundColor: "#0f172a",
+                        backgroundColor: "rgba(0, 0, 0, 0.28)",
                         border:
                           hoveredIndex === i
-                            ? "1px solid rgba(249,115,22,0.3)"
+                            ? "1px solid rgba(251,146,60,0.35)"
                             : "1px solid rgba(255,255,255,0.07)",
                         borderRadius: "0.75rem",
-                        padding: "0",
+                        padding: "0.85rem 1rem",
                         cursor: "pointer",
-                        overflow: "hidden",
-                        display: "flex",
-                        alignItems: "stretch",
                         transition: "border-color 0.15s",
                       }}
                       onMouseEnter={() => setHoveredIndex(i)}
                       onMouseLeave={() => setHoveredIndex(null)}
                     >
-                      {article.image && (
-                        <div
-                          style={{
-                            width: "80px",
-                            minWidth: "80px",
-                            flexShrink: 0,
-                            overflow: "hidden",
-                          }}
-                        >
-                          <img
-                            src={article.image}
-                            alt=""
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "cover",
-                              display: "block",
-                            }}
-                            onError={(e) => {
-                              e.currentTarget.parentElement.style.display =
-                                "none";
-                            }}
-                          />
-                        </div>
-                      )}
-
                       <div
-                        style={{ padding: "10px 12px", flex: 1, minWidth: 0 }}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                          marginBottom: "0.35rem",
+                        }}
                       >
-                        <div
-                          style={{
-                            fontWeight: 600,
-                            color: "#f8fafc",
-                            fontSize: 14,
-                            lineHeight: 1.4,
-                            marginBottom: 4,
-                          }}
-                        >
-                          {article.title}
-                        </div>
-
-                        {article.description && (
-                          <p
-                            style={{
-                              margin: "0 0 6px",
-                              color: "#64748b",
-                              fontSize: "11px",
-                              lineHeight: 1.4,
-                              display: "-webkit-box",
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: "vertical",
-                              overflow: "hidden",
-                            }}
-                          >
-                            {article.description}
-                          </p>
-                        )}
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            marginTop: "0.35rem",
-                            gap: "0.5rem",
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <span
-                            style={{ color: "#f97316", fontSize: "0.72rem" }}
-                          >
+                        <span style={{ color: "#94a3b8", fontSize: "0.72rem" }}>
+                          <span style={{ color: "#fb923c", fontWeight: 600 }}>
                             {article.source || "News"}
                           </span>
-                          <span
-                            style={{ color: "#475569", fontSize: "0.72rem" }}
-                          >
-                            {article.pubDate || article.publishedAt
-                              ? (() => {
-                                  try {
-                                    const d = new Date(
-                                      article.pubDate || article.publishedAt,
-                                    );
-                                    if (isNaN(d.getTime())) {
-                                      return (
-                                        article.pubDate || article.publishedAt
-                                      );
-                                    }
-                                    return d.toLocaleDateString("en-IN", {
-                                      day: "numeric",
-                                      month: "short",
-                                      year: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                      hour12: true,
-                                    });
-                                  } catch {
+                          {article.pubDate || article.publishedAt ? " · " : ""}
+                          {article.pubDate || article.publishedAt
+                            ? (() => {
+                                try {
+                                  const d = new Date(
+                                    article.pubDate || article.publishedAt,
+                                  );
+                                  if (isNaN(d.getTime())) {
                                     return (
-                                      article.pubDate ||
-                                      article.publishedAt ||
-                                      ""
+                                      article.pubDate || article.publishedAt
                                     );
                                   }
-                                })()
-                              : ""}
-                          </span>
-                        </div>
+                                  return d.toLocaleDateString("en-IN", {
+                                    day: "numeric",
+                                    month: "short",
+                                  });
+                                } catch {
+                                  return "";
+                                }
+                              })()
+                            : ""}
+                        </span>
+                        <span
+                          style={{
+                            borderRadius: "999px",
+                            backgroundColor: "rgba(255,255,255,0.07)",
+                            color: "#cbd5e1",
+                            padding: "2px 8px",
+                            fontSize: "0.68rem",
+                            fontWeight: 500,
+                            textTransform: "capitalize",
+                          }}
+                        >
+                          {article.category || newsCategory}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontWeight: 500,
+                          color: "#e2e8f0",
+                          fontSize: "0.84rem",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {article.title}
                       </div>
                     </div>
                   ))}
+                  <div style={{ textAlign: "right", paddingTop: "0.25rem" }}>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/news")}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "#fb923c",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      View all news →
+                    </button>
+                  </div>
                 </div>
               )}
             </>
-          )}
+          </div>
         </div>
       </div>
 
       {/* ── DELETE MODAL ── */}
       {deleteTarget && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm delete holding"
           style={{
             position: "fixed",
             inset: 0,
@@ -2578,14 +2459,17 @@ export default function DashboardPage() {
                 Cancel
               </button>
               <button
+                type="button"
+                disabled={deletingHolding}
                 onClick={() => handleDelete(deleteTarget.id)}
                 style={{
                   ...buttonBaseStyle,
                   backgroundColor: "#ef4444",
                   color: "#fff",
+                  opacity: deletingHolding ? 0.65 : 1,
                 }}
               >
-                Delete
+                {deletingHolding ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>
@@ -2595,6 +2479,9 @@ export default function DashboardPage() {
       {/* ── ADD MUTUAL FUND MODAL ── */}
       {showMfForm && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Mutual Fund"
           style={{
             position: "fixed",
             inset: 0,
@@ -2640,6 +2527,7 @@ export default function DashboardPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close mutual fund modal"
                 onClick={() => setShowMfForm(false)}
                 style={{
                   background: "transparent",
@@ -2902,6 +2790,9 @@ export default function DashboardPage() {
       {/* ── ADD FD MODAL ── */}
       {showFdForm && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Fixed Deposit"
           style={{
             position: "fixed",
             inset: 0,
@@ -2947,6 +2838,7 @@ export default function DashboardPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close fixed deposit modal"
                 onClick={() => setShowFdForm(false)}
                 style={{
                   background: "transparent",
@@ -3022,6 +2914,7 @@ export default function DashboardPage() {
                     type="date"
                     style={inputStyle}
                     value={fdMaturityDate}
+                    min={fdStartDate || undefined}
                     onChange={(e) => setFdMaturityDate(e.target.value)}
                   />
                 </div>
@@ -3054,6 +2947,9 @@ export default function DashboardPage() {
       {/* ── ADD WATCHLIST STOCK MODAL ── */}
       {showWatchlistInput && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Stock to Watchlist"
           style={{
             position: "fixed",
             inset: 0,
@@ -3095,6 +2991,7 @@ export default function DashboardPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close watchlist stock modal"
                 onClick={() => setShowWatchlistInput(false)}
                 style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: 20, cursor: "pointer", lineHeight: 1 }}
               >
@@ -3190,6 +3087,9 @@ export default function DashboardPage() {
       {/* ── ADD WATCHLIST MF MODAL ── */}
       {showWatchMfModal && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Mutual Fund to Watchlist"
           style={{
             position: "fixed",
             inset: 0,
@@ -3231,6 +3131,7 @@ export default function DashboardPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close watchlist mutual fund modal"
                 onClick={() => setShowWatchMfModal(false)}
                 style={{ background: "transparent", border: "none", color: "#94a3b8", fontSize: 20, cursor: "pointer", lineHeight: 1 }}
               >
@@ -3355,6 +3256,9 @@ export default function DashboardPage() {
       {/* ── ADD STOCK MODAL ── */}
       {showAddForm && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Stock Holding"
           style={{
             position: "fixed",
             inset: 0,
@@ -3688,6 +3592,9 @@ export default function DashboardPage() {
       {/* ── EDIT MODAL ── */}
       {editTarget && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Holding"
           style={{
             position: "fixed",
             inset: 0,
@@ -3896,30 +3803,48 @@ export default function DashboardPage() {
               style={{
                 display: "flex",
                 gap: "0.5rem",
-                justifyContent: "flex-end",
+                justifyContent: "space-between",
+                alignItems: "center",
               }}
             >
               <button
-                onClick={() => setEditTarget(null)}
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(editTarget);
+                  setEditTarget(null);
+                }}
                 style={{
                   ...buttonBaseStyle,
-                  backgroundColor: "#1e293b",
-                  color: "#94a3b8",
+                  backgroundColor: "rgba(244,63,94,0.12)",
+                  color: "#fb7185",
+                  border: "1px solid rgba(244,63,94,0.3)",
                 }}
               >
-                Cancel
+                Delete Holding
               </button>
-              <button
-                onClick={handleEditSave}
-                disabled={editSaving}
-                style={{
-                  ...buttonBaseStyle,
-                  backgroundColor: "#f97316",
-                  color: "#fff",
-                }}
-              >
-                {editSaving ? <span className="loader-spin" /> : "Save"}
-              </button>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button
+                  onClick={() => setEditTarget(null)}
+                  style={{
+                    ...buttonBaseStyle,
+                    backgroundColor: "#1e293b",
+                    color: "#94a3b8",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleEditSave}
+                  disabled={editSaving}
+                  style={{
+                    ...buttonBaseStyle,
+                    backgroundColor: "#f97316",
+                    color: "#fff",
+                  }}
+                >
+                  {editSaving ? <span className="loader-spin" /> : "Save"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3928,6 +3853,9 @@ export default function DashboardPage() {
       {/* ── MF INFO DRAWER ── */}
       {mfDrawerOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mutual Fund Details"
           style={{
             position: "fixed",
             inset: 0,
@@ -4004,6 +3932,8 @@ export default function DashboardPage() {
                 MUTUAL FUND
               </span>
               <button
+                type="button"
+                aria-label="Close mutual fund drawer"
                 onClick={() => setMfDrawerOpen(false)}
                 style={{
                   ...buttonBaseStyle,
@@ -4368,7 +4298,7 @@ export default function DashboardPage() {
                               marginBottom: "1rem",
                             }}
                           >
-                            <p style={{ margin: 0, fontSize: "1.2rem" }}>⚠️</p>
+                            <AlertTriangle size={24} aria-hidden="true" style={{ color: "#f87171", margin: "0 auto" }} />
                             <p
                               style={{
                                 margin: "0.5rem 0 0",

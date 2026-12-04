@@ -1,89 +1,171 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  CheckCircle2,
+  FileSearch,
+  Landmark,
+  Layers,
+  Newspaper,
+  PieChart,
+  Receipt,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Zap,
+} from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import TopNav from "../components/TopNav";
 import api from "../axios/api";
 
-const FEATURES = [
+const STATS = [
+  { value: "Multi-Agent", label: "LangGraph + Hybrid RAG" },
+  { value: "3 Assets", label: "Stocks · MF · FD" },
+  { value: "8+", label: "Analytics Workspaces" },
+  { value: "Live", label: "NSE Data & Citations" },
+];
+
+const SUITE_FEATURES = [
   {
-    icon: "📊",
-    title: "Live P&L Dashboard",
+    icon: Sparkles,
+    accent: "#fb923c",
+    tag: "Star Feature",
+    title: "PortSense AI Centre",
     description:
-      "Real-time profit and loss across stocks, mutual funds, and fixed deposits with today's change tracking.",
+      "Multi-Agent LangGraph workstation powered by Groq & Gemini with smooth SSE streaming, direct-run workflows, Evidence Inspector, and Document Vault.",
   },
   {
-    icon: "🧠",
-    title: "AI Rebalancing",
+    icon: BarChart3,
+    accent: "#38bdf8",
+    tag: "Overview",
+    title: "Live Multi-Asset Dashboard",
     description:
-      "Gemini 2.5 Flash generates specific rebalancing advice with rupee amounts — grounded in your actual beta, diversification, and sector data.",
+      "Real-time P&L, day change tracking, and 30-day sparklines across NSE stocks, mutual funds, and fixed deposits in one unified view.",
   },
   {
-    icon: "📰",
-    title: "AI News Sentiment",
+    icon: PieChart,
+    accent: "#a78bfa",
+    tag: "Analytics",
+    title: "Sector Risk & AI Rebalancing",
     description:
-      "Gemini Flash classifies fresh Indian market headlines per stock with structured confidence scoring and noise filtering.",
+      "Portfolio beta, diversification score, sector concentration alerts, and Gemini-powered rebalancing guidance with concrete rupee amounts.",
   },
   {
-    icon: "🔗",
-    title: "Correlation Heatmap",
+    icon: Activity,
+    accent: "#f472b6",
+    tag: "Stress & Matrix",
+    title: "Correlation & Stress Testing",
     description:
-      "Pairwise stock correlation matrix with colour-coded cells. Identifies both strongly positive and negative pairs.",
+      "Pairwise stock correlation heatmap plus 6 market crash presets and custom shock simulations showing exact rupee impact.",
   },
   {
-    icon: "📈",
-    title: "Nifty Benchmark",
+    icon: Receipt,
+    accent: "#4ade80",
+    tag: "Tax & Real Return",
+    title: "LTCG / STCG & Real Returns",
     description:
-      "XIRR-based line chart vs Nifty 50 across your full holding period — including MF and FD in portfolio valuation.",
+      "Horizontal tax KPIs, ₹1.25L LTCG exemption tracking, FD slab rate estimation, and inflation-adjusted real returns per holding.",
   },
   {
-    icon: "⚡",
-    title: "Stress Testing",
+    icon: TrendingUp,
+    accent: "#fbbf24",
+    tag: "Benchmark",
+    title: "Nifty 50 XIRR Comparison",
     description:
-      "6 preset market crash scenarios plus custom shock input. See exact rupee impact with horizontal bar visualisation.",
+      "True XIRR-based portfolio curve vs Nifty 50 across your holding period—including Mutual Funds and Fixed Deposits.",
   },
   {
-    icon: "🔍",
-    title: "Sector & Risk Analysis",
+    icon: Newspaper,
+    accent: "#38bdf8",
+    tag: "Sentiment",
+    title: "Market News & AI Sentiment",
     description:
-      "Sector concentration warnings, portfolio beta, diversification score, and systematic vs idiosyncratic risk split.",
+      "Multi-category Indian market feed with AI-classified stock sentiment, confidence scoring, and noise filtering.",
   },
   {
-    icon: "💰",
-    title: "Tax & Real Returns",
+    icon: FileSearch,
+    accent: "#4ade80",
+    tag: "Hybrid RAG",
+    title: "Document Vault & PDF Preview",
     description:
-      "LTCG/STCG classification with ₹1.25L exemption, FD slab rate, and inflation-adjusted real returns per holding.",
+      "Upload & rename annual reports or transcripts (.pdf, .txt), preview PDFs inline, scope chats by ticker, and inspect page-level citations.",
   },
   {
-    icon: "📰",
-    title: "Market News Feed",
+    icon: ShieldCheck,
+    accent: "#94a3b8",
+    tag: "Security",
+    title: "Encrypted Auth & Data Vault",
     description:
-      "13 category filters powered by GNews API — Market, Banking, IT, IPO, SEBI, Economy, Rupee and more.",
+      "Secure encryption at rest & in transit, HttpOnly cookie sessions, Google OAuth, and CSRF protection without ever needing broker credentials.",
   },
 ];
 
-const STATS = [
-  { value: "13+", label: "Analytics Features" },
-  { value: "3", label: "Asset Classes" },
-  { value: "AI", label: "Multi-Agent + RAG" },
-  { value: "Live", label: "NSE Market Data" },
+const ASSET_CLASSES = [
+  {
+    icon: TrendingUp,
+    title: "NSE Stocks",
+    color: "#fb923c",
+    points: [
+      "Live prices & day change via yfinance",
+      "Beta contribution & pairwise correlation",
+      "AI headline sentiment per ticker",
+      "LTCG / STCG tax classification",
+    ],
+  },
+  {
+    icon: Layers,
+    title: "Mutual Funds",
+    color: "#a78bfa",
+    points: [
+      "Daily NAV tracking via MFAPI.in",
+      "30-day NAV sparkline history",
+      "1W / 1M / 3M / 1Y return windows",
+      "Included in Nifty benchmark & XIRR",
+    ],
+  },
+  {
+    icon: Landmark,
+    title: "Fixed Deposits",
+    color: "#4ade80",
+    points: [
+      "Quarterly compound interest engine",
+      "Multiple FDs across banks",
+      "Slab-rate tax & real return math",
+      "Included in portfolio What-If views",
+    ],
+  },
 ];
 
 const HOW_IT_WORKS = [
   {
     step: "01",
-    title: "Add your holdings",
-    desc: "Enter NSE stocks, mutual funds, or fixed deposits with buy price and date. Typeahead search included.",
+    title: "Add holdings & upload research",
+    desc: "Enter NSE stocks, mutual funds, or FDs with typeahead search—and optionally upload company PDFs to your Document Vault.",
   },
   {
     step: "02",
-    title: "Get instant analysis",
-    desc: "Live P&L, sector breakdown, beta, correlation heatmap — all computed automatically on every load.",
+    title: "Deterministic math runs automatically",
+    desc: "Live P&L, XIRR vs Nifty 50, correlation matrix, stress tests, and LTCG/STCG taxes compute instantly across every page.",
   },
   {
     step: "03",
-    title: "Act on AI insights",
-    desc: "AI rebalancing guidance and live headline sentiment help you evaluate concentration, risk, and next steps.",
+    title: "Interrogate with Multi-Agent PortSense AI",
+    desc: "Launch a workflow or ask any question. PortSense routes LangGraph agents, runs tools, validates evidence, and cites exact pages.",
   },
+];
+
+const TECH_STACK = [
+  { name: "FastAPI", role: "Backend API", color: "#4ade80" },
+  { name: "React + Vite", role: "Frontend", color: "#38bdf8" },
+  { name: "LangGraph", role: "Multi-Agent Orchestration", color: "#fb923c" },
+  { name: "Groq + Gemini", role: "Ultra-Fast LLM & Sentiment", color: "#a78bfa" },
+  { name: "MongoDB Atlas", role: "DB & Vector Search", color: "#22c55e" },
+  { name: "Cloudflare R2", role: "Encrypted Doc Vault", color: "#f59e0b" },
+  { name: "Secure Encryption", role: "AES / TLS & Cookie Auth", color: "#38bdf8" },
+  { name: "yfinance + MFAPI", role: "NSE & MF Data", color: "#fb923c" },
+  { name: "Vercel + Render", role: "Edge & API Hosting", color: "#94a3b8" },
 ];
 
 export default function LandingPage() {
@@ -91,13 +173,12 @@ export default function LandingPage() {
   const { user, login } = useAuth();
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState("");
-  const [hoveredFeature, setHoveredFeature] = useState(null);
+  const [previewTab, setPreviewTab] = useState("ai"); // "ai" | "risk" | "tax"
 
   useEffect(() => {
-    document.title = "PortSense — Know Your Portfolio";
+    document.title = "PortSense — AI Financial Intelligence Workstation";
   }, []);
 
-  // Sign in to the demo account using cookie auth and open the dashboard.
   const handleDemoLogin = async () => {
     setDemoLoading(true);
     setDemoError("");
@@ -122,95 +203,354 @@ export default function LandingPage() {
 
       {/* ── HERO ── */}
       <section style={s.hero}>
-        <div style={s.heroInner}>
-          <div style={s.heroBadge}>
-            <span style={s.heroBadgeDot} />
-            AI-Powered · Indian Markets · Free Forever
+        <div className="lp-hero-grid">
+          {/* Left Column */}
+          <div style={{ display: "grid", gap: "1.35rem", alignContent: "center" }}>
+            <div style={s.heroBadge}>
+              <span style={s.heroBadgeDot} />
+              LangGraph Multi-Agent AI · Hybrid RAG · Encrypted
+            </div>
+
+            <h1 style={s.heading}>
+              <span>Your Portfolio’s</span>
+              <span style={s.headingAccent}>Financial Intelligence Workstation.</span>
+            </h1>
+
+            <p style={s.subheading}>
+              Go beyond broker P&amp;L screens. Combine deterministic portfolio math,
+              XIRR benchmarking, stress testing, and LTCG/STCG tax analysis with a
+              multi-agent LangGraph AI workspace that cites your own uploaded PDFs.
+            </p>
+
+            {/* CTAs */}
+            <div style={s.ctaRow}>
+              <button
+                type="button"
+                onClick={() => (user ? navigate("/dashboard") : navigate("/login"))}
+                style={s.primaryBtn}
+              >
+                {user ? "Open Dashboard" : "Get Started Free"}
+                <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={handleDemoLogin}
+                disabled={demoLoading}
+                style={{
+                  ...s.secondaryBtn,
+                  cursor: demoLoading ? "not-allowed" : "pointer",
+                  opacity: demoLoading ? 0.7 : 1,
+                }}
+              >
+                <Zap size={15} style={{ color: "#fb923c" }} />
+                {demoLoading ? "Launching Demo..." : "Try Live Demo"}
+              </button>
+            </div>
+
+            {demoError && <p style={s.demoError}>{demoError}</p>}
+
+            <div style={s.demoBox}>
+              <span style={s.demoBoxLabel}>Demo Account</span>
+              <span style={s.demoBoxText}>demo@portsense.in · Demo@1234</span>
+            </div>
+
+            {/* Stats */}
+            <div className="lp-stats-grid">
+              {STATS.map((stat) => (
+                <div key={stat.label} style={s.statItem}>
+                  <span style={s.statValue}>{stat.value}</span>
+                  <span style={s.statLabel}>{stat.label}</span>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <h1 style={s.heading}>
-            <span>Know Your Portfolio.</span>
-            <span style={s.headingAccent}>Before It Surprises You.</span>
-          </h1>
-
-          <p style={s.subheading}>
-            AI sentiment analysis on live headlines. Multi-agent portfolio
-            intelligence grounded in your holdings and research docs. Beta,
-            correlation, stress test — all built for Indian retail investors.
-          </p>
-
-          {/* Stats */}
-          <div style={s.statsRow}>
-            {STATS.map((stat) => (
-              <div key={stat.label} style={s.statItem}>
-                <span style={s.statValue}>{stat.value}</span>
-                <span style={s.statLabel}>{stat.label}</span>
+          {/* Right Column: Interactive Workstation Preview */}
+          <div style={s.previewCard}>
+            <div style={s.previewTopBar}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#4ade80" }} />
+                <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#f8fafc" }}>
+                  PortSense Workstation
+                </span>
               </div>
-            ))}
-          </div>
+              <div style={s.previewTabs}>
+                {[
+                  { id: "ai", label: "PortSense AI" },
+                  { id: "risk", label: "Risk & Stress" },
+                  { id: "tax", label: "Tax & XIRR" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPreviewTab(tab.id)}
+                    style={{
+                      ...s.previewTabBtn,
+                      backgroundColor:
+                        previewTab === tab.id ? "#f97316" : "transparent",
+                      color: previewTab === tab.id ? "#ffffff" : "#94a3b8",
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          {/* CTAs */}
-          <div style={s.ctaRow}>
-            <button
-              onClick={() =>
-                user ? navigate("/dashboard") : navigate("/login")
-              }
-              style={s.primaryBtn}
-              onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
-              onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
-            >
-              {user ? "Go to Dashboard →" : "Get Started →"}
-            </button>
-            <button
-              onClick={handleDemoLogin}
-              disabled={demoLoading}
-              style={{
-                ...s.secondaryBtn,
-                cursor: demoLoading ? "not-allowed" : "pointer",
-                opacity: demoLoading ? 0.7 : 1,
-              }}
-              onMouseEnter={(e) => {
-                if (!demoLoading) {
-                  e.currentTarget.style.backgroundColor =
-                    "rgba(249,115,22,0.1)";
-                  e.currentTarget.style.borderColor = "rgba(249,115,22,0.6)";
-                }
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = "transparent";
-                e.currentTarget.style.borderColor = "rgba(255,255,255,0.2)";
-              }}
-            >
-              {demoLoading ? "Loading..." : "⚡ Try Demo"}
-            </button>
-          </div>
+            {previewTab === "ai" && (
+              <div style={{ display: "grid", gap: "0.85rem" }}>
+                <div style={s.previewPrompt}>
+                  “Which holdings contribute most to my portfolio beta, and what risks are flagged in my uploaded filings?”
+                </div>
+                <div style={s.previewTimeline}>
+                  {[
+                    "Query Understanding & Ticker Routing",
+                    "Portfolio Beta & Sector Tool Execution",
+                    "Hybrid RAG Retrieval · Annual_Report.pdf (p. 18)",
+                  ].map((step) => (
+                    <div key={step} style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.76rem", color: "#cbd5e1" }}>
+                      <CheckCircle2 size={13} style={{ color: "#4ade80", flexShrink: 0 }} />
+                      <span>{step}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Portfolio Beta</span>
+                    <span style={s.previewKpiVal}>1.18</span>
+                  </div>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Top Driver</span>
+                    <span style={{ ...s.previewKpiVal, color: "#fb923c" }}>34.2% IT</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <span style={s.previewPillBlue}>2 Cited Sources</span>
+                  <span style={s.previewPillOrange}>2 Verified Tools</span>
+                  <span style={s.previewPillNeutral}>Export .md</span>
+                </div>
+              </div>
+            )}
 
-          {demoError && <p style={s.demoError}>{demoError}</p>}
+            {previewTab === "risk" && (
+              <div style={{ display: "grid", gap: "0.85rem" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Diversification</span>
+                    <span style={{ ...s.previewKpiVal, color: "#4ade80" }}>78 / 100</span>
+                  </div>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Max Pair Corr.</span>
+                    <span style={{ ...s.previewKpiVal, color: "#38bdf8" }}>0.82</span>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gap: "0.5rem" }}>
+                  {[
+                    { label: "Nifty -20% Market Crash", impact: "-18.4%", width: "74%", color: "#ef4444" },
+                    { label: "IT Sector -15% Shock", impact: "-6.9%", width: "42%", color: "#f97316" },
+                    { label: "RBI Rate Hike +75 bps", impact: "-4.1%", width: "28%", color: "#eab308" },
+                  ].map((row) => (
+                    <div key={row.label} style={{ display: "grid", gap: "0.22rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.76rem", color: "#cbd5e1" }}>
+                        <span>{row.label}</span>
+                        <span style={{ fontFamily: "'JetBrains Mono', monospace", color: row.color, fontWeight: 700 }}>
+                          {row.impact}
+                        </span>
+                      </div>
+                      <div style={{ height: 6, borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.07)", overflow: "hidden" }}>
+                        <div style={{ width: row.width, height: "100%", backgroundColor: row.color, borderRadius: "999px" }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {/* Demo credentials */}
-          <div style={s.demoBox}>
-            <span style={s.demoBoxLabel}>Demo credentials</span>
-            <span style={s.demoBoxText}>
-              demo@portsense.in &nbsp;·&nbsp; Demo@1234
-            </span>
+            {previewTab === "tax" && (
+              <div style={{ display: "grid", gap: "0.85rem" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Portfolio XIRR</span>
+                    <span style={{ ...s.previewKpiVal, color: "#4ade80" }}>18.4%</span>
+                  </div>
+                  <div style={s.previewKpi}>
+                    <span style={s.previewKpiLabel}>Nifty 50 XIRR</span>
+                    <span style={s.previewKpiVal}>13.1%</span>
+                  </div>
+                </div>
+                <div style={s.previewTimeline}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#cbd5e1" }}>
+                    <span>LTCG Exemption Used</span>
+                    <span style={{ fontFamily: "'JetBrains Mono', monospace", color: "#4ade80" }}>₹94,200 / ₹1.25L</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#cbd5e1" }}>
+                    <span>Real Return (Post-CPI &amp; Tax)</span>
+                    <span style={{ fontFamily: "'JetBrains Mono', monospace", color: "#fdba74" }}>+11.6%</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Decorative gradient orb */}
         <div style={s.heroOrb} />
+      </section>
+
+      {/* ── STAR FEATURE SPOTLIGHT: PORTSENSE AI ── */}
+      <section style={s.section}>
+        <div style={s.sectionInner}>
+          <div style={s.spotlightCard}>
+            <div style={{ display: "grid", gap: "0.75rem" }}>
+              <span style={s.spotlightBadge}>Flagship Workspace · /ai-centre</span>
+              <h2 style={{ ...s.sectionHeading, marginBottom: 0 }}>
+                Meet PortSense AI — built like a financial analyst workstation
+              </h2>
+              <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.95rem", lineHeight: 1.65, maxWidth: "46rem" }}>
+                Not a generic chat box. Click any of four direct-run agent workflows—or ask a custom
+                question—and watch LangGraph execute deterministic portfolio math, search your
+                Document Vault via Hybrid RAG, and render structured tables, charts, and verifiable citations.
+              </p>
+            </div>
+            <div className="lp-spotlight-grid">
+              {[
+                {
+                  title: "4 Direct-Run Workflows",
+                  desc: "Portfolio Analyst, Risk Intelligence, Document Research, and Market & Tax launch in one click.",
+                },
+                {
+                  title: "Evidence & Tool Inspector",
+                  desc: "On-demand right drawer separates clean analysis from raw source excerpts, page numbers, and tool math.",
+                },
+                {
+                  title: "Document Vault & PDF Preview",
+                  desc: "Upload & rename .pdf/.txt filings, monitor indexing stages, preview inline, and scope chats by ticker.",
+                },
+                {
+                  title: "Saved Notes & .md Export",
+                  desc: "Pin key AI research notes to your sidebar and export full cited reports with one click.",
+                },
+              ].map((item) => (
+                <div key={item.title} style={s.spotlightItem}>
+                  <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#f8fafc", marginBottom: "0.25rem" }}>
+                    {item.title}
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "#94a3b8", lineHeight: 1.5 }}>
+                    {item.desc}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── COMPLETE PLATFORM SUITE ── */}
+      <section style={s.section}>
+        <div style={s.sectionInner}>
+          <p style={s.sectionLabel}>Complete Platform Suite</p>
+          <h2 style={s.sectionHeading}>
+            Everything your broker app doesn’t show you
+          </h2>
+          <div className="features-grid">
+            {SUITE_FEATURES.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <article key={feature.title} className="lp-glass-card" style={s.featureCard}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.85rem" }}>
+                    <span
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: "0.65rem",
+                        backgroundColor: "rgba(255,255,255,0.05)",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        color: feature.accent,
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <Icon size={18} />
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                        color: feature.accent,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        borderRadius: "999px",
+                        padding: "2px 8px",
+                      }}
+                    >
+                      {feature.tag}
+                    </span>
+                  </div>
+                  <h3 style={s.featureTitle}>{feature.title}</h3>
+                  <p style={s.featureDesc}>{feature.description}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ── ASSET CLASSES ── */}
+      <section style={s.section}>
+        <div style={s.sectionInner}>
+          <p style={s.sectionLabel}>Multi-Asset Engine</p>
+          <h2 style={s.sectionHeading}>One platform. Three asset classes.</h2>
+          <div className="assets-grid">
+            {ASSET_CLASSES.map((asset) => {
+              const Icon = asset.icon;
+              return (
+                <div
+                  key={asset.title}
+                  className="lp-glass-card"
+                  style={{ ...s.assetCard, borderTop: `2px solid ${asset.color}` }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.85rem" }}>
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: "0.6rem",
+                        backgroundColor: "rgba(255,255,255,0.05)",
+                        color: asset.color,
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <Icon size={17} />
+                    </span>
+                    <h3 style={{ ...s.assetTitle, margin: 0, color: asset.color }}>
+                      {asset.title}
+                    </h3>
+                  </div>
+                  <ul style={s.assetList}>
+                    {asset.points.map((point) => (
+                      <li key={point} style={s.assetPoint}>
+                        <CheckCircle2 size={13} style={{ color: asset.color, flexShrink: 0 }} />
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* ── HOW IT WORKS ── */}
       <section style={s.section}>
         <div style={s.sectionInner}>
-          <p style={s.sectionLabel}>How it works</p>
-          <div style={s.stepsRow}>
-            {HOW_IT_WORKS.map((item, idx) => (
-              <div key={item.step} style={s.stepItem}>
+          <p style={s.sectionLabel}>Workflow</p>
+          <h2 style={s.sectionHeading}>From raw holdings to cited intelligence in 3 steps</h2>
+          <div className="lp-steps-grid">
+            {HOW_IT_WORKS.map((item) => (
+              <div key={item.step} style={s.stepCard}>
                 <div style={s.stepNumber}>{item.step}</div>
-                {idx < HOW_IT_WORKS.length - 1 && (
-                  <div style={s.stepConnector} />
-                )}
                 <p style={s.stepTitle}>{item.title}</p>
                 <p style={s.stepDesc}>{item.desc}</p>
               </div>
@@ -219,143 +559,18 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── FEATURES ── */}
-      <section style={{ ...s.section, backgroundColor: "rgba(15,23,42,0.4)" }}>
-        <div style={s.sectionInner}>
-          <p style={s.sectionLabel}>What's inside</p>
-          <h2 style={s.sectionHeading}>
-            Everything your broker app doesn't show you
-          </h2>
-          <div className="features-grid">
-            {FEATURES.map((feature, idx) => (
-              <article
-                key={feature.title}
-                onMouseEnter={() => setHoveredFeature(idx)}
-                onMouseLeave={() => setHoveredFeature(null)}
-                style={{
-                  ...s.featureCard,
-                  borderColor:
-                    hoveredFeature === idx
-                      ? "rgba(249,115,22,0.4)"
-                      : "rgba(255,255,255,0.07)",
-                  backgroundColor:
-                    hoveredFeature === idx
-                      ? "rgba(249,115,22,0.05)"
-                      : "rgba(15,23,42,0.6)",
-                  transform:
-                    hoveredFeature === idx ? "translateY(-2px)" : "none",
-                }}
-              >
-                <div style={s.featureIcon}>{feature.icon}</div>
-                <h3 style={s.featureTitle}>{feature.title}</h3>
-                <p style={s.featureDesc}>{feature.description}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── ASSET CLASSES ── */}
+      {/* ── TECH STACK ── */}
       <section style={s.section}>
         <div style={s.sectionInner}>
-          <p style={s.sectionLabel}>Multi-asset support</p>
-          <h2 style={s.sectionHeading}>One platform. Three asset classes.</h2>
-          <div className="assets-grid">
-            {[
-              {
-                icon: "📈",
-                title: "NSE Stocks",
-                color: "#f97316",
-                points: [
-                  "Live prices via yfinance",
-                  "Beta and correlation analysis",
-                  "AI news sentiment per ticker",
-                  "LTCG/STCG tax classification",
-                ],
-              },
-              {
-                icon: "🏦",
-                title: "Mutual Funds",
-                color: "#8b5cf6",
-                points: [
-                  "NAV via MFAPI.in",
-                  "30-day sparkline history",
-                  "1W/1M/3M/1Y returns",
-                  "Included in benchmark comparison",
-                ],
-              },
-              {
-                icon: "💰",
-                title: "Fixed Deposits",
-                color: "#10b981",
-                points: [
-                  "Quarterly compound interest",
-                  "Multiple FDs per bank",
-                  "FD slab rate tax calculation",
-                  "Included in What If? comparison",
-                ],
-              },
-            ].map((asset) => (
-              <div
-                key={asset.title}
-                style={{
-                  ...s.assetCard,
-                  borderLeft: `3px solid ${asset.color}`,
-                }}
-              >
-                <div style={{ fontSize: "2rem", marginBottom: "0.75rem" }}>
-                  {asset.icon}
-                </div>
-                <h3
-                  style={{
-                    ...s.assetTitle,
-                    color: asset.color,
-                  }}
-                >
-                  {asset.title}
-                </h3>
-                <ul style={s.assetList}>
-                  {asset.points.map((point) => (
-                    <li key={point} style={s.assetPoint}>
-                      <span style={{ color: asset.color, marginRight: "6px" }}>
-                        ✓
-                      </span>
-                      {point}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── TECH STACK ── */}
-      <section style={{ ...s.section, backgroundColor: "rgba(15,23,42,0.4)" }}>
-        <div style={s.sectionInner}>
-          <p style={s.sectionLabel}>Built with</p>
-          <h2 style={s.sectionHeading}>Production-grade tech stack</h2>
+          <p style={s.sectionLabel}>Architecture</p>
+          <h2 style={s.sectionHeading}>Production-grade stack</h2>
           <div className="tech-grid">
-            {[
-              { name: "FastAPI", role: "Backend API", color: "#10b981" },
-              { name: "React + Vite", role: "Frontend", color: "#60a5fa" },
-              { name: "MongoDB Atlas", role: "Database", color: "#22c55e" },
-              { name: "LangGraph", role: "Multi-Agent AI", color: "#f97316" },
-              {
-                name: "Gemini Flash",
-                role: "AI & Sentiment",
-                color: "#a78bfa",
-              },
-              { name: "GNews API", role: "News Feed", color: "#f59e0b" },
-              { name: "yfinance", role: "Market Data", color: "#38bdf8" },
-              { name: "MFAPI.in", role: "MF NAV Data", color: "#fb923c" },
-              { name: "Render + Vercel", role: "Deployment", color: "#94a3b8" },
-            ].map((tech) => (
+            {TECH_STACK.map((tech) => (
               <div key={tech.name} style={s.techChip}>
                 <span
                   style={{
-                    width: "8px",
-                    height: "8px",
+                    width: 8,
+                    height: 8,
                     borderRadius: "50%",
                     backgroundColor: tech.color,
                     flexShrink: 0,
@@ -375,41 +590,30 @@ export default function LandingPage() {
       <section style={s.ctaSection}>
         <div style={s.sectionInner}>
           <div style={s.ctaCard}>
-            <h2 style={s.ctaHeading}>Ready to understand your portfolio?</h2>
+            <h2 style={s.ctaHeading}>Ready to upgrade how you analyze your portfolio?</h2>
             <p style={s.ctaSubtext}>
-              Free forever. No credit card. No broker login needed.
+              Free to use. No credit card. No broker login required.
             </p>
             <div style={s.ctaButtons}>
               <button
-                onClick={() =>
-                  user ? navigate("/dashboard") : navigate("/register")
-                }
+                type="button"
+                onClick={() => (user ? navigate("/dashboard") : navigate("/register"))}
                 style={s.primaryBtn}
-                onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
-                onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
               >
-                {user ? "Go to Dashboard →" : "Create Free Account →"}
+                {user ? "Go to Dashboard" : "Create Free Account"}
+                <ArrowRight size={16} />
               </button>
               <button
+                type="button"
                 onClick={handleDemoLogin}
                 disabled={demoLoading}
                 style={{
                   ...s.secondaryBtn,
                   cursor: demoLoading ? "not-allowed" : "pointer",
                 }}
-                onMouseEnter={(e) => {
-                  if (!demoLoading) {
-                    e.currentTarget.style.backgroundColor =
-                      "rgba(249,115,22,0.1)";
-                    e.currentTarget.style.borderColor = "rgba(249,115,22,0.6)";
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = "transparent";
-                  e.currentTarget.style.borderColor = "rgba(255,255,255,0.2)";
-                }}
               >
-                {demoLoading ? "Loading..." : "⚡ Try Demo First"}
+                <Zap size={15} style={{ color: "#fb923c" }} />
+                {demoLoading ? "Launching..." : "Try Demo First"}
               </button>
             </div>
             {demoError && <p style={s.demoError}>{demoError}</p>}
@@ -427,7 +631,7 @@ export default function LandingPage() {
             Built for Indian retail investors · devprojects.notify@gmail.com
           </p>
           <p style={s.footerDisclaimer}>
-            Not financial advice. Tax estimates are indicative only.
+            Not financial advice. Tax and risk estimates are indicative only.
           </p>
         </div>
       </footer>
@@ -435,415 +639,453 @@ export default function LandingPage() {
   );
 }
 
-/* ── STYLES ── */
 const s = {
   page: {
     minHeight: "100vh",
-    background: "#0d1117",
-    color: "#ffffff",
-    fontFamily: "'DM Sans', sans-serif",
+    background: "transparent",
+    color: "#f8fafc",
+    fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
     display: "flex",
     flexDirection: "column",
   },
-
-  /* Hero */
   hero: {
     position: "relative",
-    minHeight: "100vh",
+    minHeight: "calc(100vh - 2rem)",
     display: "flex",
     alignItems: "center",
-    padding: "6rem 1.25rem 4rem",
+    padding: "6.5rem 1.25rem 3.5rem",
     overflow: "hidden",
-  },
-  heroInner: {
-    width: "100%",
-    maxWidth: "48rem",
-    margin: "0 auto",
-    position: "relative",
-    zIndex: 1,
-  },
-  heroOrb: {
-    position: "absolute",
-    top: "20%",
-    right: "-10%",
-    width: "500px",
-    height: "500px",
-    borderRadius: "50%",
-    background:
-      "radial-gradient(circle, rgba(249,115,22,0.08) 0%, transparent 70%)",
-    pointerEvents: "none",
   },
   heroBadge: {
     display: "inline-flex",
     alignItems: "center",
-    gap: "6px",
-    backgroundColor: "rgba(249,115,22,0.1)",
-    border: "1px solid rgba(249,115,22,0.3)",
+    gap: "0.45rem",
+    width: "fit-content",
+    padding: "0.35rem 0.85rem",
     borderRadius: "999px",
-    padding: "4px 12px",
-    fontSize: "0.75rem",
-    fontWeight: 700,
+    border: "1px solid rgba(251,146,60,0.35)",
+    backgroundColor: "rgba(251,146,60,0.1)",
     color: "#fdba74",
-    letterSpacing: "0.05em",
-    marginBottom: "1.5rem",
+    fontSize: "0.76rem",
+    fontWeight: 600,
   },
   heroBadgeDot: {
-    width: "6px",
-    height: "6px",
+    width: 7,
+    height: 7,
     borderRadius: "50%",
-    backgroundColor: "#f97316",
+    backgroundColor: "#4ade80",
+    boxShadow: "0 0 8px #4ade80",
   },
   heading: {
-    margin: "0 0 1.25rem",
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "clamp(2.5rem, 6vw, 4.5rem)",
-    fontWeight: 900,
-    lineHeight: 1.05,
-    letterSpacing: "-0.02em",
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.15rem",
+    margin: 0,
+    fontSize: "clamp(2.1rem, 4.3vw, 3.4rem)",
+    fontWeight: 800,
+    lineHeight: 1.08,
+    letterSpacing: "-0.03em",
+    display: "grid",
   },
   headingAccent: {
-    color: "#f97316",
+    background: "linear-gradient(90deg, #fb923c, #fdba74 55%, #38bdf8)",
+    WebkitBackgroundClip: "text",
+    WebkitTextFillColor: "transparent",
   },
   subheading: {
-    margin: "0 0 2rem",
+    margin: 0,
     color: "#94a3b8",
-    fontSize: "1.1rem",
-    lineHeight: 1.7,
-    maxWidth: "42rem",
+    fontSize: "1rem",
+    lineHeight: 1.65,
+    maxWidth: "36rem",
   },
-
-  /* Stats */
-  statsRow: {
-    display: "flex",
-    gap: "2.5rem",
-    marginBottom: "2.5rem",
-    flexWrap: "wrap",
-  },
-  statItem: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "2px",
-  },
-  statValue: {
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "2rem",
-    fontWeight: 900,
-    color: "#f97316",
-    lineHeight: 1,
-  },
-  statLabel: {
-    fontSize: "0.72rem",
-    color: "#64748b",
-    fontWeight: 700,
-    letterSpacing: "0.1em",
-    textTransform: "uppercase",
-  },
-
-  /* CTAs */
   ctaRow: {
     display: "flex",
-    gap: "1rem",
     flexWrap: "wrap",
-    marginBottom: "1.5rem",
+    gap: "0.75rem",
+    alignItems: "center",
   },
   primaryBtn: {
     display: "inline-flex",
     alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#f97316",
-    color: "#fff",
+    gap: "0.45rem",
     border: "none",
-    borderRadius: "0.75rem",
-    padding: "0.85rem 2rem",
-    fontSize: "0.9rem",
-    fontWeight: 800,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
+    borderRadius: "0.8rem",
+    padding: "0.82rem 1.4rem",
+    background: "linear-gradient(135deg, #f97316, #ea580c)",
+    color: "#ffffff",
+    fontSize: "0.92rem",
+    fontWeight: 700,
     cursor: "pointer",
-    fontFamily: "inherit",
-    transition: "opacity 0.15s",
+    boxShadow: "0 10px 28px rgba(249,115,22,0.28)",
   },
   secondaryBtn: {
     display: "inline-flex",
     alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "transparent",
-    color: "#fff",
-    border: "1px solid rgba(255,255,255,0.2)",
-    borderRadius: "0.75rem",
-    padding: "0.85rem 2rem",
-    fontSize: "0.9rem",
-    fontWeight: 800,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-    fontFamily: "inherit",
-    transition: "background-color 0.15s, border-color 0.15s",
+    gap: "0.45rem",
+    border: "1px solid rgba(255,255,255,0.16)",
+    borderRadius: "0.8rem",
+    padding: "0.82rem 1.3rem",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    color: "#f8fafc",
+    fontSize: "0.92rem",
+    fontWeight: 600,
   },
-  demoError: {
-    color: "#ef4444",
-    fontSize: "0.8rem",
-    margin: "0.5rem 0 0",
-  },
+  demoError: { margin: 0, color: "#fca5a5", fontSize: "0.84rem" },
   demoBox: {
     display: "inline-flex",
     alignItems: "center",
-    gap: "0.75rem",
-    backgroundColor: "rgba(255,255,255,0.04)",
+    gap: "0.6rem",
+    width: "fit-content",
+    padding: "0.4rem 0.85rem",
+    borderRadius: "0.65rem",
     border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: "0.6rem",
-    padding: "0.5rem 0.85rem",
-    flexWrap: "wrap",
-  },
-  demoBoxLabel: {
-    fontSize: "0.7rem",
-    fontWeight: 700,
-    color: "#475569",
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-  },
-  demoBoxText: {
+    backgroundColor: "rgba(255,255,255,0.03)",
     fontSize: "0.78rem",
-    color: "#94a3b8",
-    fontFamily: "monospace",
   },
-
-  /* Sections */
-  section: {
-    padding: "5rem 1.25rem",
+  demoBoxLabel: { color: "#94a3b8", fontWeight: 600 },
+  demoBoxText: {
+    color: "#e2e8f0",
+    fontFamily: "'JetBrains Mono', monospace",
   },
-  sectionInner: {
-    width: "100%",
-    maxWidth: "72rem",
-    margin: "0 auto",
+  statItem: {
+    display: "grid",
+    gap: "0.15rem",
+    padding: "0.65rem 0.75rem",
+    borderRadius: "0.8rem",
+    border: "1px solid rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.025)",
   },
-  sectionLabel: {
-    margin: "0 0 0.6rem",
-    fontSize: "0.72rem",
-    fontWeight: 700,
-    letterSpacing: "0.15em",
-    textTransform: "uppercase",
-    color: "#f97316",
-  },
-  sectionHeading: {
-    margin: "0 0 2.5rem",
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "clamp(1.6rem, 3vw, 2.2rem)",
+  statValue: {
+    fontSize: "1.15rem",
     fontWeight: 800,
     color: "#f8fafc",
-    lineHeight: 1.2,
+    fontFamily: "'JetBrains Mono', monospace",
   },
-
-  /* How it works */
-  stepsRow: {
+  statLabel: { fontSize: "0.72rem", color: "#94a3b8" },
+  previewCard: {
+    borderRadius: "1.25rem",
+    border: "1px solid rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(10, 14, 26, 0.72)",
+    backdropFilter: "blur(18px)",
+    WebkitBackdropFilter: "blur(18px)",
+    padding: "1.15rem",
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: "2rem",
-    position: "relative",
+    gap: "1rem",
+    boxShadow: "0 24px 60px rgba(0,0,0,0.45)",
   },
-  stepItem: {
-    position: "relative",
+  previewTopBar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "0.6rem",
+    flexWrap: "wrap",
+    paddingBottom: "0.75rem",
+    borderBottom: "1px solid rgba(255,255,255,0.08)",
   },
-  stepNumber: {
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "3.5rem",
-    fontWeight: 900,
-    color: "rgba(249,115,22,0.15)",
-    lineHeight: 1,
-    marginBottom: "0.5rem",
+  previewTabs: {
+    display: "inline-flex",
+    gap: "0.2rem",
+    padding: "0.2rem",
+    borderRadius: "999px",
+    backgroundColor: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.08)",
   },
-  stepConnector: {
-    display: "none",
-  },
-  stepTitle: {
-    margin: "0 0 0.4rem",
-    color: "#f8fafc",
+  previewTabBtn: {
+    border: "none",
+    borderRadius: "999px",
+    padding: "0.28rem 0.65rem",
+    fontSize: "0.72rem",
     fontWeight: 700,
-    fontSize: "1rem",
+    cursor: "pointer",
   },
-  stepDesc: {
-    margin: 0,
-    color: "#64748b",
-    fontSize: "0.88rem",
-    lineHeight: 1.6,
+  previewPrompt: {
+    borderRadius: "0.75rem",
+    border: "1px solid rgba(251,146,60,0.28)",
+    backgroundColor: "rgba(251,146,60,0.09)",
+    padding: "0.65rem 0.85rem",
+    fontSize: "0.8rem",
+    color: "#fed7aa",
+    lineHeight: 1.45,
   },
-
-  /* Features */
+  previewTimeline: {
+    display: "grid",
+    gap: "0.42rem",
+    padding: "0.7rem 0.85rem",
+    borderRadius: "0.75rem",
+    border: "1px solid rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.025)",
+  },
+  previewKpi: {
+    borderRadius: "0.75rem",
+    border: "1px solid rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    padding: "0.6rem 0.75rem",
+    display: "grid",
+    gap: "0.18rem",
+  },
+  previewKpiLabel: {
+    fontSize: "0.68rem",
+    color: "#94a3b8",
+    textTransform: "uppercase",
+    letterSpacing: "0.05em",
+  },
+  previewKpiVal: {
+    fontFamily: "'JetBrains Mono', monospace",
+    fontSize: "1.1rem",
+    fontWeight: 700,
+    color: "#f8fafc",
+  },
+  previewPillBlue: {
+    fontSize: "0.7rem",
+    fontWeight: 600,
+    color: "#7dd3fc",
+    backgroundColor: "rgba(56,189,248,0.12)",
+    border: "1px solid rgba(56,189,248,0.3)",
+    borderRadius: "999px",
+    padding: "2px 9px",
+  },
+  previewPillOrange: {
+    fontSize: "0.7rem",
+    fontWeight: 600,
+    color: "#fdba74",
+    backgroundColor: "rgba(251,146,60,0.12)",
+    border: "1px solid rgba(251,146,60,0.3)",
+    borderRadius: "999px",
+    padding: "2px 9px",
+  },
+  previewPillNeutral: {
+    fontSize: "0.7rem",
+    fontWeight: 600,
+    color: "#cbd5e1",
+    backgroundColor: "rgba(255,255,255,0.05)",
+    border: "1px solid rgba(255,255,255,0.1)",
+    borderRadius: "999px",
+    padding: "2px 9px",
+  },
+  heroOrb: {
+    position: "absolute",
+    top: "-15%",
+    right: "-10%",
+    width: "520px",
+    height: "520px",
+    borderRadius: "50%",
+    background: "radial-gradient(circle, rgba(249,115,22,0.14), transparent 70%)",
+    pointerEvents: "none",
+    zIndex: 0,
+  },
+  section: { padding: "3.75rem 1.25rem" },
+  sectionInner: { maxWidth: "1200px", margin: "0 auto" },
+  sectionLabel: {
+    margin: "0 0 0.45rem",
+    fontSize: "0.74rem",
+    fontWeight: 700,
+    textTransform: "uppercase",
+    letterSpacing: "0.1em",
+    color: "#fb923c",
+  },
+  sectionHeading: {
+    margin: "0 0 1.85rem",
+    fontSize: "clamp(1.55rem, 2.8vw, 2.15rem)",
+    fontWeight: 700,
+    letterSpacing: "-0.02em",
+    color: "#f8fafc",
+  },
+  spotlightCard: {
+    borderRadius: "1.25rem",
+    border: "1px solid rgba(251,146,60,0.28)",
+    background: "linear-gradient(135deg, rgba(251,146,60,0.08), rgba(15,23,42,0.65))",
+    backdropFilter: "blur(14px)",
+    padding: "1.75rem",
+    display: "grid",
+    gap: "1.35rem",
+  },
+  spotlightBadge: {
+    width: "fit-content",
+    fontSize: "0.72rem",
+    fontWeight: 700,
+    color: "#fdba74",
+    backgroundColor: "rgba(251,146,60,0.14)",
+    border: "1px solid rgba(251,146,60,0.35)",
+    borderRadius: "999px",
+    padding: "0.25rem 0.75rem",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  spotlightItem: {
+    borderRadius: "0.9rem",
+    border: "1px solid rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(2, 6, 23, 0.45)",
+    padding: "0.95rem 1rem",
+  },
   featureCard: {
     borderRadius: "1rem",
-    border: "1px solid rgba(255,255,255,0.07)",
-    backgroundColor: "rgba(15,23,42,0.6)",
-    padding: "1.5rem",
-    transition: "border-color 0.2s, background-color 0.2s, transform 0.2s",
-    cursor: "default",
-  },
-  featureIcon: {
-    fontSize: "1.6rem",
-    marginBottom: "0.75rem",
+    border: "1px solid rgba(255,255,255,0.09)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    backdropFilter: "blur(14px)",
+    padding: "1.25rem",
+    transition: "transform 0.18s ease, border-color 0.18s ease",
   },
   featureTitle: {
-    margin: "0 0 0.5rem",
-    color: "#f8fafc",
-    fontWeight: 700,
+    margin: "0 0 0.4rem",
     fontSize: "1rem",
+    fontWeight: 700,
+    color: "#f8fafc",
   },
   featureDesc: {
     margin: 0,
-    color: "#64748b",
     fontSize: "0.85rem",
-    lineHeight: 1.6,
+    color: "#94a3b8",
+    lineHeight: 1.58,
   },
-
-  /* Asset classes */
   assetCard: {
-    backgroundColor: "rgba(15,23,42,0.6)",
-    border: "1px solid rgba(255,255,255,0.08)",
     borderRadius: "1rem",
-    padding: "1.5rem",
+    border: "1px solid rgba(255,255,255,0.09)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    backdropFilter: "blur(14px)",
+    padding: "1.25rem",
   },
-  assetTitle: {
-    margin: "0 0 1rem",
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "1.3rem",
-    fontWeight: 800,
-    letterSpacing: "0.03em",
-  },
+  assetTitle: { fontSize: "1.05rem", fontWeight: 700 },
   assetList: {
     margin: 0,
     padding: 0,
     listStyle: "none",
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.5rem",
+    display: "grid",
+    gap: "0.55rem",
   },
   assetPoint: {
-    fontSize: "0.85rem",
-    color: "#94a3b8",
     display: "flex",
-    alignItems: "flex-start",
+    alignItems: "center",
+    gap: "0.5rem",
+    fontSize: "0.84rem",
+    color: "#cbd5e1",
   },
-
-  /* Tech stack */
+  stepCard: {
+    borderRadius: "1rem",
+    border: "1px solid rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.025)",
+    padding: "1.25rem",
+    display: "grid",
+    gap: "0.45rem",
+  },
+  stepNumber: {
+    fontFamily: "'JetBrains Mono', monospace",
+    fontSize: "0.82rem",
+    fontWeight: 800,
+    color: "#fb923c",
+  },
+  stepTitle: { margin: 0, fontSize: "1rem", fontWeight: 700, color: "#f8fafc" },
+  stepDesc: { margin: 0, fontSize: "0.84rem", color: "#94a3b8", lineHeight: 1.55 },
   techChip: {
     display: "flex",
     alignItems: "center",
-    gap: "0.75rem",
-    backgroundColor: "rgba(15,23,42,0.6)",
+    gap: "0.65rem",
+    padding: "0.75rem 0.95rem",
+    borderRadius: "0.85rem",
     border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: "0.75rem",
-    padding: "0.75rem 1rem",
+    backgroundColor: "rgba(255,255,255,0.025)",
   },
-  techName: {
-    margin: 0,
-    fontSize: "0.88rem",
-    fontWeight: 700,
-    color: "#f8fafc",
-  },
-  techRole: {
-    margin: 0,
-    fontSize: "0.72rem",
-    color: "#475569",
-  },
-
-  /* Final CTA */
-  ctaSection: {
-    padding: "5rem 1.25rem",
-  },
+  techName: { margin: 0, fontSize: "0.86rem", fontWeight: 700, color: "#f8fafc" },
+  techRole: { margin: 0, fontSize: "0.73rem", color: "#94a3b8" },
+  ctaSection: { padding: "3.5rem 1.25rem 4.5rem" },
   ctaCard: {
-    backgroundColor: "rgba(249,115,22,0.06)",
-    border: "1px solid rgba(249,115,22,0.2)",
-    borderRadius: "1.5rem",
-    padding: "3.5rem 2rem",
+    borderRadius: "1.3rem",
+    border: "1px solid rgba(251,146,60,0.3)",
+    background: "linear-gradient(135deg, rgba(251,146,60,0.12), rgba(15,23,42,0.72))",
+    padding: "2.5rem 1.5rem",
     textAlign: "center",
-    maxWidth: "48rem",
-    margin: "0 auto",
+    display: "grid",
+    gap: "1rem",
+    justifyItems: "center",
   },
   ctaHeading: {
-    margin: "0 0 0.75rem",
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "clamp(1.8rem, 4vw, 2.5rem)",
-    fontWeight: 900,
+    margin: 0,
+    fontSize: "clamp(1.5rem, 3vw, 2.2rem)",
+    fontWeight: 800,
     color: "#f8fafc",
   },
-  ctaSubtext: {
-    margin: "0 0 2rem",
-    color: "#64748b",
-    fontSize: "1rem",
-  },
+  ctaSubtext: { margin: 0, color: "#cbd5e1", fontSize: "0.95rem" },
   ctaButtons: {
     display: "flex",
-    gap: "1rem",
-    justifyContent: "center",
     flexWrap: "wrap",
+    gap: "0.75rem",
+    justifyContent: "center",
   },
-
-  /* Footer */
   footer: {
-    borderTop: "1px solid rgba(255,255,255,0.07)",
-    padding: "1.5rem 1.25rem 2rem",
-    backgroundColor: "#0d1117",
+    borderTop: "1px solid rgba(255,255,255,0.08)",
+    padding: "2rem 1.25rem",
+    marginTop: "auto",
   },
   footerInner: {
-    maxWidth: "72rem",
+    maxWidth: "1200px",
     margin: "0 auto",
     display: "flex",
-    flexDirection: "column",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: "0.4rem",
-    textAlign: "center",
+    justifyContent: "space-between",
+    gap: "0.75rem",
   },
-  footerLogo: {
-    margin: 0,
-    fontFamily: "'Barlow Condensed', sans-serif",
-    fontSize: "1.1rem",
-    fontWeight: 900,
-    letterSpacing: "0.08em",
-    color: "#ffffff",
-  },
-  footerText: {
-    margin: 0,
-    color: "#475569",
-    fontSize: "0.82rem",
-  },
-  footerDisclaimer: {
-    margin: 0,
-    color: "#334155",
-    fontSize: "0.75rem",
-  },
+  footerLogo: { margin: 0, fontWeight: 800, letterSpacing: "0.08em", fontSize: "0.95rem" },
+  footerText: { margin: 0, color: "#94a3b8", fontSize: "0.8rem" },
+  footerDisclaimer: { margin: 0, color: "#64748b", fontSize: "0.75rem" },
 };
 
 const css = `
-  @media (max-width: 768px) {
-    .features-grid {
-      grid-template-columns: 1fr !important;
-    }
-    .assets-grid {
-      grid-template-columns: 1fr !important;
-    }
-    .tech-grid {
-      grid-template-columns: repeat(2, 1fr) !important;
-    }
+  .lp-hero-grid {
+    position: relative;
+    z-index: 1;
+    max-width: 1200px;
+    margin: 0 auto;
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 2.5rem;
+    align-items: center;
   }
-  @media (max-width: 480px) {
-    .tech-grid {
-      grid-template-columns: 1fr !important;
-    }
+  .lp-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-top: 0.25rem;
+  }
+  .lp-spotlight-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
   }
   .features-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
   }
-  .assets-grid {
+  .assets-grid, .lp-steps-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.5rem;
+    gap: 1rem;
   }
   .tech-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.75rem;
+  }
+  .lp-glass-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(251, 146, 60, 0.35) !important;
+  }
+  @media (max-width: 1024px) {
+    .lp-hero-grid {
+      grid-template-columns: 1fr;
+    }
+    .lp-spotlight-grid,
+    .features-grid,
+    .tech-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 640px) {
+    .lp-stats-grid,
+    .lp-spotlight-grid,
+    .features-grid,
+    .assets-grid,
+    .lp-steps-grid,
+    .tech-grid {
+      grid-template-columns: 1fr;
+    }
   }
 `;

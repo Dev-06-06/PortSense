@@ -73,8 +73,7 @@ export default function VerifyEmailPage() {
       setError(
         err?.response?.data?.detail ||
           err?.response?.data?.message ||
-          err.message ||
-          "Verification failed",
+          "Verification failed. Please check the code and try again.",
       );
     } finally {
       setSubmitting(false);
@@ -111,11 +110,11 @@ export default function VerifyEmailPage() {
     <div
       style={{
         minHeight: "100vh",
-        backgroundColor: "#0d1117",
+        background: "transparent",
         display: "grid",
         placeItems: "center",
         padding: "1.5rem",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
       }}
     >
       <style>{`
@@ -124,19 +123,19 @@ export default function VerifyEmailPage() {
           height: 56px;
           text-align: center;
           font-size: 1.5rem;
-          font-weight: 900;
-          color: #fff;
-          background-color: #0f172a;
-          border: 1px solid rgba(255,255,255,0.12);
+          font-weight: 700;
+          color: #f8fafc;
+          background-color: rgba(10, 14, 24, 0.72);
+          border: 1px solid rgba(255,255,255,0.14);
           border-radius: 0.75rem;
           outline: none;
-          font-family: 'Barlow Condensed', sans-serif;
+          font-family: 'JetBrains Mono', monospace;
           transition: border-color 0.2s, box-shadow 0.2s;
-          caret-color: #f97316;
+          caret-color: #fb923c;
         }
         .otp-input:focus {
-          border-color: #f97316;
-          box-shadow: 0 0 0 2px rgba(249,115,22,0.25);
+          border-color: #fb923c;
+          box-shadow: 0 0 0 2px rgba(251,146,60,0.25);
         }
       `}</style>
 
@@ -144,12 +143,14 @@ export default function VerifyEmailPage() {
         style={{
           width: "100%",
           maxWidth: "26rem",
-          backgroundColor: "#111827",
-          border: "1px solid rgba(255,255,255,0.1)",
+          backgroundColor: "rgba(255,255,255,0.035)",
+          backdropFilter: "blur(18px)",
+          WebkitBackdropFilter: "blur(18px)",
+          border: "1px solid rgba(255,255,255,0.12)",
           borderRadius: "1.25rem",
           padding: "2rem",
-          color: "#fff",
-          boxShadow: "0 25px 50px rgba(0,0,0,0.5)",
+          color: "#f8fafc",
+          boxShadow: "0 25px 50px rgba(0,0,0,0.45)",
         }}
       >
         {/* Logo */}
@@ -237,6 +238,7 @@ export default function VerifyEmailPage() {
         {/* Error */}
         {error && (
           <div
+            role="alert"
             style={{
               marginBottom: "1rem",
               padding: "0.65rem 0.9rem",
@@ -254,6 +256,7 @@ export default function VerifyEmailPage() {
         {/* Success */}
         {success && (
           <div
+            role="status"
             style={{
               marginBottom: "1rem",
               padding: "0.65rem 0.9rem",
@@ -285,6 +288,7 @@ export default function VerifyEmailPage() {
               className="otp-input"
               type="text"
               inputMode="numeric"
+              aria-label={`Verification code digit ${index + 1} of 6`}
               maxLength={1}
               value={digit}
               onChange={(e) => handleChange(index, e.target.value)}

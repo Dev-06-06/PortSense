@@ -5,15 +5,15 @@ import api from "../axios/api";
 
 const shellStyle = {
   minHeight: "100vh",
-  backgroundColor: "#0d1117",
-  color: "#e5e7eb",
-  fontFamily: "'DM Sans', sans-serif",
-  padding: "2rem 1rem 2rem 1rem",
+  background: "transparent",
+  color: "#e2e8f0",
+  fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
+  padding: "1.25rem 1rem 2rem 1rem",
 };
 
 const containerStyle = {
   width: "100%",
-  maxWidth: "72rem",
+  maxWidth: "80rem",
   margin: "0 auto",
   display: "grid",
   gap: "1rem",
@@ -21,23 +21,25 @@ const containerStyle = {
 
 const cardStyle = {
   borderRadius: "1rem",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  backdropFilter: "blur(8px)",
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
 };
 
 const numberStyle = {
-  fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-  letterSpacing: "0.02em",
+  fontFamily: "'JetBrains Mono', monospace",
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "-0.02em",
 };
 
 const inputStyle = {
-  background: "#1e293b",
-  border: "1px solid #334155",
-  color: "#ffffff",
-  borderRadius: "8px",
-  padding: "8px 12px",
-  fontSize: "0.95rem",
+  background: "rgba(10, 14, 24, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  color: "#f8fafc",
+  borderRadius: "10px",
+  padding: "9px 12px",
+  fontSize: "0.9rem",
   width: "100%",
 };
 
@@ -275,8 +277,8 @@ const AccountPage = () => {
         .account-stat {
           border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 0.9rem;
-          padding: 0.85rem;
-          background: rgba(13, 17, 23, 0.45);
+          padding: 0.85rem 1rem;
+          background: rgba(0, 0, 0, 0.28);
         }
 
         @media (min-width: 640px) {
@@ -287,27 +289,7 @@ const AccountPage = () => {
       `}</style>
 
       <div style={containerStyle}>
-        <div style={{ ...cardStyle, padding: "1rem", position: "relative" }}>
-          <button
-            type="button"
-            onClick={onLogout}
-            style={{
-              position: "absolute",
-              top: "1rem",
-              right: "1rem",
-              backgroundColor: "rgba(239,68,68,0.1)",
-              border: "1px solid rgba(239,68,68,0.3)",
-              color: "#f87171",
-              borderRadius: "20px",
-              padding: "5px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Sign Out
-          </button>
-
+        <div style={{ ...cardStyle, padding: "1.25rem", position: "relative" }}>
           <div style={{ marginBottom: "1rem" }}>
             <p
               style={{
@@ -321,6 +303,17 @@ const AccountPage = () => {
             >
               User Profile
             </p>
+            <h1
+              style={{
+                margin: "0.2rem 0 0",
+                fontSize: "1.35rem",
+                fontWeight: 700,
+                color: "#f8fafc",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              Account &amp; Portfolio Health
+            </h1>
           </div>
 
           <div
@@ -341,8 +334,8 @@ const AccountPage = () => {
                 color: "#fb923c",
                 display: "grid",
                 placeItems: "center",
-                fontSize: "2rem",
-                fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
+                fontSize: "1.75rem",
+                fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif",
                 fontWeight: 700,
                 lineHeight: 1,
                 flexShrink: 0,
@@ -376,16 +369,19 @@ const AccountPage = () => {
               }}
             >
               <div>
-                <p
+                <label
+                  htmlFor="account-username"
                   style={{
+                    display: "block",
                     margin: "0 0 0.35rem",
                     color: "#94a3b8",
                     fontSize: "0.82rem",
                   }}
                 >
                   NAME
-                </p>
+                </label>
                 <input
+                  id="account-username"
                   type="text"
                   value={usernameInput}
                   onChange={(event) => setUsernameInput(event.target.value)}
@@ -394,6 +390,7 @@ const AccountPage = () => {
                 />
                 {usernameError && (
                   <p
+                    role="alert"
                     style={{
                       margin: "0.45rem 0 0",
                       color: "#f87171",
@@ -406,16 +403,19 @@ const AccountPage = () => {
               </div>
 
               <div>
-                <p
+                <label
+                  htmlFor="account-email"
                   style={{
+                    display: "block",
                     margin: "0 0 0.35rem",
                     color: "#94a3b8",
                     fontSize: "0.82rem",
                   }}
                 >
                   EMAIL
-                </p>
+                </label>
                 <input
+                  id="account-email"
                   type="text"
                   value={userDetails?.email || "-"}
                   disabled
@@ -428,16 +428,19 @@ const AccountPage = () => {
               </div>
 
               <div>
-                <p
+                <label
+                  htmlFor="account-avatar"
                   style={{
+                    display: "block",
                     margin: "0 0 0.35rem",
                     color: "#94a3b8",
                     fontSize: "0.82rem",
                   }}
                 >
                   AVATAR URL
-                </p>
+                </label>
                 <input
+                  id="account-avatar"
                   type="url"
                   value={photoUrl}
                   onChange={(event) => setPhotoUrl(event.target.value)}
@@ -452,16 +455,14 @@ const AccountPage = () => {
                 disabled={savingProfile}
                 style={{
                   width: "100%",
-                  background: "#f97316",
-                  color: "#ffffff",
+                  background: "linear-gradient(90deg, #fb923c, #fbbf24)",
+                  color: "#090d16",
                   border: "none",
                   borderRadius: "0.75rem",
-                  padding: "0.85rem 1rem",
-                  fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-                  fontSize: "0.95rem",
-                  fontWeight: 900,
-                  letterSpacing: "0.15em",
-                  textTransform: "uppercase",
+                  padding: "0.75rem 1rem",
+                  fontFamily: "inherit",
+                  fontSize: "0.88rem",
+                  fontWeight: 600,
                   cursor: "pointer",
                   opacity: savingProfile ? 0.75 : 1,
                 }}
@@ -527,9 +528,9 @@ const AccountPage = () => {
               >
                 <span
                   style={{
-                    fontFamily: "'Barlow Condensed', 'DM Sans', sans-serif",
-                    fontSize: "3.5rem",
-                    fontWeight: 700,
+                    ...numberStyle,
+                    fontSize: "2.8rem",
+                    fontWeight: 600,
                     color: healthData.color,
                     lineHeight: 1,
                   }}
@@ -741,7 +742,7 @@ const AccountPage = () => {
           <div style={{ ...cardStyle, padding: "1rem" }}>
             <button
               type="button"
-              onClick={() => navigate("/knowledge-base")}
+              onClick={() => navigate("/ai-centre")}
               style={{
                 ...outlineButtonStyle,
                 width: "100%",
@@ -834,9 +835,30 @@ const AccountPage = () => {
         )}
 
         {error && (
-          <p style={{ margin: 0, color: "#f87171", fontSize: "0.9rem" }}>
-            {error}
-          </p>
+          <div
+            role="alert"
+            style={{
+              ...cardStyle,
+              padding: "0.9rem 1rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <p style={{ margin: 0, color: "#f87171", fontSize: "0.9rem" }}>
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="ps-btn-primary"
+              style={{ padding: "0.4rem 0.9rem", fontSize: "0.8rem" }}
+            >
+              Retry
+            </button>
+          </div>
         )}
       </div>
     </div>
